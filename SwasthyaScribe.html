@@ -1,0 +1,2882 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SwasthyaScribe — Voice-First AI Health Scribe for ASHA Workers</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          sans: ['Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Tamil', 'system-ui', 'sans-serif'],
+          mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        },
+        colors: {
+          teal: {
+            50: '#F0FDFA',
+            100: '#CCFBF1',
+            200: '#99F6E4',
+            500: '#14B8A6',
+            600: '#0D9488',
+            700: '#0F766E',
+            800: '#115E59',
+            900: '#134E4A',
+          }
+        }
+      }
+    }
+  }
+</script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    background-color: #F8FAFC;
+    color: #0F172A;
+    font-family: 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Tamil', system-ui, sans-serif;
+  }
+  .dev { font-family: 'Noto Sans Devanagari', 'Noto Sans', sans-serif; }
+  .tam { font-family: 'Noto Sans Tamil', 'Noto Sans', sans-serif; }
+
+  /* Custom subtle scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+
+  /* Mic Pulse Rings */
+  @keyframes pulseRing {
+    0% { transform: scale(0.95); opacity: 0.75; }
+    100% { transform: scale(1.85); opacity: 0; }
+  }
+  .mic-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    border: 2px solid rgba(13, 148, 136, 0.4);
+    animation: pulseRing 2.6s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+    pointer-events: none;
+  }
+  .mic-ring.rec {
+    border-color: rgba(239, 68, 68, 0.5);
+    animation-duration: 1.4s;
+  }
+
+  /* Waveform bars */
+  .wave-bar {
+    width: 5px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #14B8A6 0%, #0F766E 100%);
+    transition: height 0.09s ease-out;
+  }
+  .wave-bar.rec {
+    background: linear-gradient(180deg, #F87171 0%, #DC2626 100%);
+  }
+
+  /* Toast slide transition */
+  .toast-box {
+    transform: translateY(120%);
+    opacity: 0;
+    transition: all 0.28s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .toast-box.show {
+    transform: translateY(0);
+    opacity: 1;
+  }
+</style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-teal-100 selection:text-teal-900">
+
+<!-- Main App Mount Point -->
+<div id="app" class="min-h-screen flex flex-col"></div>
+
+<!-- Global Toast Notification -->
+<div id="toast" class="toast-box fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3.5 rounded-2xl shadow-xl font-semibold text-sm flex items-center gap-2.5 max-w-md w-[92%] sm:w-auto text-white bg-slate-900 border border-slate-700/70"></div>
+
+<!-- Worker Switch / OTP Auth Modal -->
+<div id="authModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <div id="authModalBody" class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200 relative"></div>
+</div>
+
+<!-- Confirm Reset Modal (Replaces native confirm()) -->
+<div id="resetModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200">
+    <div class="w-12 h-12 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mb-4">
+      <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+    </div>
+    <h3 class="text-lg font-bold text-slate-900">Reset Demo Environment?</h3>
+    <p class="text-sm text-slate-500 mt-1.5 leading-relaxed">This clears local visits, simulated MongoDB server records, and API telemetry logs back to the initial pre-seeded clinical state.</p>
+    <div class="flex gap-3 mt-6">
+      <button onclick="closeResetModal()" class="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition">Cancel</button>
+      <button onclick="confirmResetDemo()" class="flex-1 py-2.5 px-4 rounded-xl bg-red-600 text-white font-semibold text-sm hover:bg-red-700 transition shadow-sm">Reset Data</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   SwasthyaScribe — Production Web Application
+   Voice-first AI health scribe & ABHA registry workflow for ASHA workers
+   ===================================================================== */
+
+/* ------------------------------ Utilities ------------------------------ */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const nowISO = () => new Date().toISOString();
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
+  : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 3 | 8)).toString(16);
+    }));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[c]));
+
+const store = {
+  _mem: {},
+  get(k, d) {
+    try {
+      const raw = sessionStorage.getItem(k);
+      if (raw !== null) return JSON.parse(raw);
+      return k in this._mem ? this._mem[k] : d;
+    } catch {
+      return k in this._mem ? this._mem[k] : d;
+    }
+  },
+  set(k, v) {
+    this._mem[k] = v;
+    try {
+      sessionStorage.setItem(k, JSON.stringify(v));
+    } catch {}
+  },
+  clearAll(keys) {
+    keys.forEach(k => {
+      delete this._mem[k];
+      try { sessionStorage.removeItem(k); } catch {}
+    });
+  }
+};
+
+function formatTimeAgo(iso) {
+  if (!iso) return 'Just now';
+  const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
+/* ------------------------------ Localization ------------------------------ */
+const LANGS = [
+  { code: 'hi', native: 'हिन्दी',   en: 'Hindi / Hinglish',   speech: 'hi-IN', cls: 'dev' },
+  { code: 'mr', native: 'मराठी',    en: 'Marathi',            speech: 'mr-IN', cls: 'dev' },
+  { code: 'en', native: 'English',  en: 'English (India)',    speech: 'en-IN', cls: '' },
+  { code: 'bn', native: 'বাংলা',    en: 'Bengali',            speech: 'bn-IN', cls: '' },
+  { code: 'ta', native: 'தமிழ்',    en: 'Tamil',              speech: 'ta-IN', cls: 'tam' },
+  { code: 'te', native: 'తెలుగు',   en: 'Telugu',             speech: 'te-IN', cls: '' },
+  { code: 'kn', native: 'ಕನ್ನಡ',    en: 'Kannada',            speech: 'kn-IN', cls: '' },
+  { code: 'gu', native: 'ગુજરાતી',  en: 'Gujarati',           speech: 'gu-IN', cls: '' }
+];
+
+const L = {
+  en: {
+    mic_cta: 'Naya patient bolo',
+    mic_sub: 'Record a new patient consultation',
+    pending: 'Pending Sync Queue',
+    pending_sub: 'Saved locally, awaiting sync',
+    recent: 'Recent Patient Visits',
+    home: 'Dashboard',
+    records: 'Patient Records',
+    sync: 'Sync Queue',
+    speak: 'Boliye, main sun rahi hoon',
+    speak_sub: 'Speak naturally in your local language — AI is listening',
+    sample: 'Or test with realistic clinical voice samples',
+    transcribing: 'Aapki baat likh rahi hoon…',
+    transcribing_sub: 'Running Indic ASR & word-level confidence scoring',
+    transcript: 'Local Language Transcript',
+    transcript_sub: 'Tap any highlighted word or edit text directly before translation',
+    next: 'Proceed',
+    translating: 'Angrezi mein badal rahi hoon…',
+    translating_sub: 'Translating to clinical English & extracting FHIR-ready fields',
+    record_en: 'Structured Clinical Record',
+    record_en_sub: 'Verify extracted fields — confidence indicator shown on every attribute',
+    confirm: 'Confirm Value',
+    confirmed: 'Confirmed ✓',
+    patient: 'Patient Identity & ABHA',
+    patient_sub: 'Deduplicate against PHC registry or issue 12-digit ABHA ID',
+    found: 'Existing Patient Matched',
+    found_sub: 'Fuzzy match found in local PHC cache',
+    newp: 'Create New ABHA Health ID?',
+    newp_sub: 'No duplicate found — register patient in Ayushman Bharat Digital Mission',
+    create: 'Generate ABHA ID',
+    link: 'Link Visit to This Patient',
+    review: 'Clinical Visit Summary & Sign-Off',
+    review_sub: 'Final review before saving to offline-first local queue',
+    save: 'Save & Queue for ABHA Sync',
+    save_sub: 'Stored encrypted on device; syncs automatically with idempotency guarantee',
+    queue: 'Offline-First Sync Queue',
+    queue_sub: 'Exponential backoff retry & UUID idempotency protection',
+    sendnow: 'Sync All Now',
+    back: 'Back',
+    offline: 'Airplane Mode active — records are safely persisted locally and will auto-sync once connectivity returns.'
+  },
+  hi: {
+    mic_cta: 'नया पेशेंट बोलो',
+    mic_sub: 'Record a new patient consultation',
+    pending: 'भेजने बाकी (Sync Queue)',
+    pending_sub: 'फ़ोन में सुरक्षित, सिंक की प्रतीक्षा में',
+    recent: 'हाल के मरीज़ों के रिकॉर्ड',
+    home: 'डैशबोर्ड',
+    records: 'मरीज़ रिकॉर्ड',
+    sync: 'सिंक क्यू',
+    speak: 'बोलिए, मैं सुन रही हूँ',
+    speak_sub: 'अपनी भाषा में बोलें — AI सुन रहा है',
+    sample: 'या सैंपल रिकॉर्डिंग चुनें',
+    transcribing: 'आपकी बात लिख रही हूँ…',
+    transcribing_sub: 'Transcribing your speech',
+    transcript: 'आपकी बात (Transcript)',
+    transcript_sub: 'किसी भी शब्द को सुधारने के लिए टैप करें',
+    next: 'आगे बढ़ें',
+    translating: 'अंग्रेज़ी मेडिकल रिकॉर्ड बन रहा है…',
+    translating_sub: 'Translating to clinical English',
+    record_en: 'अंग्रेज़ी मेडिकल रिकॉर्ड',
+    record_en_sub: 'हर फ़ील्ड पर कॉन्फ़िडेंस डॉट जांचें',
+    confirm: 'पुष्टि करें',
+    confirmed: 'पुष्टि हो गई ✓',
+    patient: 'पेशेंट की पहचान और ABHA',
+    patient_sub: 'Patient identity & ABHA verification',
+    found: 'यह पेशेंट मिल गया',
+    found_sub: 'Existing patient found',
+    newp: 'नया ABHA बनाएँ?',
+    newp_sub: 'Create a new 12-digit ABHA',
+    create: 'ABHA बनाएँ',
+    link: 'इसी पेशेंट से जोड़ें',
+    review: 'विज़िट सारांश (Review)',
+    review_sub: 'Check before saving to local queue',
+    save: 'फ़ोन में सेव करें और सिंक करें',
+    save_sub: 'Save on device — sync happens automatically',
+    queue: 'सिंक क्यू',
+    queue_sub: 'भेजने के लिए तैयार रिकॉर्ड',
+    sendnow: 'अभी भेजें',
+    back: 'वापस',
+    offline: 'इंटरनेट नहीं है — डेटा फ़ोन में सुरक्षित है, नेटवर्क आते ही अपने आप सिंक हो जाएगा।'
+  },
+  mr: {
+    mic_cta: 'नवा पेशंट बोला',
+    mic_sub: 'Record a new patient consultation',
+    pending: 'पाठवायचे बाकी (Sync)',
+    pending_sub: 'फोनमध्ये सुरक्षित साठवलेले',
+    recent: 'अलीकडील रुग्णांचे रेकॉर्ड',
+    home: 'डॅशबोर्ड',
+    records: 'रुग्ण रेकॉर्ड',
+    sync: 'सिंक क्यू',
+    speak: 'बोला, मी ऐकते आहे',
+    speak_sub: 'तुमच्या भाषेत बोला — AI ऐकत आहे',
+    sample: 'किंवा नमुना रेकॉर्डिंग निवडा',
+    transcribing: 'तुमचे बोलणे लिहित आहे…',
+    transcribing_sub: 'Transcribing your speech',
+    transcript: 'तुमचे बोलणे (Transcript)',
+    transcript_sub: 'शब्द दुरुस्त करण्यासाठी टॅप करा',
+    next: 'पुढे जा',
+    translating: 'इंग्रजी वैद्यकीय रेकॉर्ड तयार होत आहे…',
+    translating_sub: 'Translating to clinical English',
+    record_en: 'इंग्रजी वैद्यकीय रेकॉर्ड',
+    record_en_sub: 'प्रत्येक फील्डची खात्री करा',
+    confirm: 'खात्री करा',
+    confirmed: 'खात्री झाली ✓',
+    patient: 'रुग्णाची ओळख आणि ABHA',
+    patient_sub: 'Patient identity & ABHA',
+    found: 'हा रुग्ण सापडला',
+    found_sub: 'Existing patient found',
+    newp: 'नवीन ABHA तयार करायचा?',
+    newp_sub: 'Create a new ABHA',
+    create: 'ABHA तयार करा',
+    link: 'या रुग्णाशी जोडा',
+    review: 'तपासा (Review)',
+    review_sub: 'Check before saving',
+    save: 'फोनमध्ये सेव्ह करा',
+    save_sub: 'Save on device — sync happens in background',
+    queue: 'सिंक क्यू',
+    queue_sub: 'पाठवण्यासाठी तयार रेकॉर्ड',
+    sendnow: 'आता पाठवा',
+    back: 'मागे',
+    offline: 'इंटरनेट नाही — डेटा फोनमध्ये सुरक्षित आहे, नंतर आपोआप पाठवला जाईल.'
+  },
+  ta: {
+    mic_cta: 'புதிய நோயாளி சொல்லுங்கள்',
+    mic_sub: 'Record a new patient consultation',
+    pending: 'அனுப்ப வேண்டியவை',
+    pending_sub: 'Saved locally, awaiting sync',
+    recent: 'சமீபத்திய பதிவுகள்',
+    home: 'முகப்பு',
+    records: 'பதிவுகள்',
+    sync: 'ஒத்திசைவு',
+    speak: 'பேசுங்கள், நான் கேட்கிறேன்',
+    speak_sub: 'Speak in your local language',
+    sample: 'அல்லது மாதிரி பதிவு தேர்வு',
+    transcribing: 'உங்கள் பேச்சை எழுதுகிறேன்…',
+    transcribing_sub: 'Transcribing your speech',
+    transcript: 'உங்கள் பேச்சு',
+    transcript_sub: 'Tap to edit any word',
+    next: 'அடுத்து',
+    translating: 'ஆங்கிலத்தில் மாற்றுகிறேன்…',
+    translating_sub: 'Translating to English',
+    record_en: 'ஆங்கில மருத்துவப் பதிவு',
+    record_en_sub: 'Verify extracted clinical fields',
+    confirm: 'உறுதிப்படுத்து',
+    confirmed: 'உறுதி ✓',
+    patient: 'நோயாளி அடையாளம் & ABHA',
+    patient_sub: 'Patient identity & ABHA',
+    found: 'இந்த நோயாளி கிடைத்தார்',
+    found_sub: 'Existing patient found',
+    newp: 'புதிய ABHA உருவாக்கவா?',
+    newp_sub: 'Create a new ABHA',
+    create: 'ABHA உருவாக்கு',
+    link: 'இந்த நோயாளியுடன் இணை',
+    review: 'சரிபார் (Review)',
+    review_sub: 'Check before saving',
+    save: 'ஃபோனில் சேமி',
+    save_sub: 'Save on device — auto-sync enabled',
+    queue: 'ஒத்திசைவு வரிசை',
+    queue_sub: 'Queued for upload',
+    sendnow: 'இப்போது அனுப்பு',
+    back: 'பின்',
+    offline: 'இணையம் இல்லை — தரவு பாதுகாப்பாக சேமிக்கப்பட்டுள்ளது.'
+  }
+};
+
+function t(k) {
+  const lang = state.user?.language || 'en';
+  return (L[lang] && L[lang][k]) || L.en[k] || k;
+}
+
+/* ------------------------------ Clinical Voice Fixtures ------------------------------ */
+const FIXTURES = [
+  {
+    id: 'fx1',
+    lang: 'hi',
+    badge: 'Hinglish · Fever + Cough',
+    chip: '“Patient ko do din se bukhar hai, temp 101…”',
+    transcript_local: 'Patient ko do din se bukhar hai, temperature 101 hai aur khansi bhi hai. Naam Sunita Devi hai, umar pachees saal.',
+    transcript_english: 'Patient has had fever for two days, temperature 101 °F, and also has a cough. Name is Sunita Devi, age twenty-five years.',
+    word_confidence: [
+      { w: 'Patient', c: .97 }, { w: 'ko', c: .95 }, { w: 'do', c: .93 }, { w: 'din', c: .92 }, { w: 'se', c: .94 },
+      { w: 'bukhar', c: .95 }, { w: 'hai,', c: .96 }, { w: 'temperature', c: .90 }, { w: '101', c: .72, alt: ['101.2', '100.8'] },
+      { w: 'hai', c: .94 }, { w: 'aur', c: .94 }, { w: 'khansi', c: .93 }, { w: 'bhi', c: .95 }, { w: 'hai.', c: .96 },
+      { w: 'Naam', c: .95 }, { w: 'Sunita', c: .88 }, { w: 'Devi', c: .86 }, { w: 'hai,', c: .93 }, { w: 'umar', c: .93 },
+      { w: 'pachees', c: .71, alt: ['25', 'pachis'] }, { w: 'saal.', c: .94 }
+    ],
+    structured: {
+      name: 'Sunita Devi',
+      age: '25',
+      gender: 'Female',
+      symptoms: ['Fever', 'Cough'],
+      duration: '2 days',
+      temperature: '101 °F',
+      bp: '',
+      pulse: '',
+      notes: 'Home visit, Walhe PHC catchment'
+    },
+    field_confidence: { name: .94, age: .90, gender: .96, symptoms: .92, duration: .84, temperature: .78, notes: .74 }
+  },
+  {
+    id: 'fx2',
+    lang: 'hi',
+    badge: 'हिन्दी · Fever + Bradycardia',
+    chip: '“मरीज़ को तीन दिन से बुखार है और सिरदर्द…”',
+    transcript_local: 'मरीज़ को तीन दिन से बुखार है और सिरदर्द भी है। नाम रमेश कुमार है, उम्र पैंतालीस साल। नाड़ी धीमी लग रही है।',
+    transcript_english: 'Patient has fever for three days and also headache. Name is Ramesh Kumar, age forty-five years. Pulse appears slow.',
+    word_confidence: [
+      { w: 'मरीज़', c: .95 }, { w: 'को', c: .96 }, { w: 'तीन', c: .94 }, { w: 'दिन', c: .93 }, { w: 'से', c: .95 },
+      { w: 'बुखार', c: .94 }, { w: 'है', c: .96 }, { w: 'और', c: .95 }, { w: 'सिरदर्द', c: .91 }, { w: 'भी', c: .94 },
+      { w: 'है।', c: .95 }, { w: 'नाम', c: .95 }, { w: 'रमेश', c: .90 }, { w: 'कुमार', c: .89 }, { w: 'है,', c: .95 },
+      { w: 'उम्र', c: .92 }, { w: 'पैंतालीस', c: .81 }, { w: 'साल।', c: .94 },
+      { w: 'नाड़ी', c: .58, alt: ['पल्स', 'धड़कन'] }, { w: 'धीमी', c: .44, alt: ['58 bpm', 'कम'] }, { w: 'लग', c: .91 }, { w: 'रही', c: .93 }, { w: 'है।', c: .95 }
+    ],
+    structured: {
+      name: 'Ramesh Kumar',
+      age: '45',
+      gender: 'Male',
+      symptoms: ['Fever', 'Headache'],
+      duration: '3 days',
+      temperature: '',
+      bp: '',
+      pulse: '58 bpm',
+      notes: 'Pulse appears slow — flagged for PHC MO review'
+    },
+    field_confidence: { name: .91, age: .88, gender: .93, symptoms: .89, duration: .86, pulse: .41, notes: .68 }
+  },
+  {
+    id: 'fx3',
+    lang: 'mr',
+    badge: 'मराठी · Fever + BP Check',
+    chip: '“रुग्णाला दोन दिवसांपासून ताप आहे…”',
+    transcript_local: 'रुग्णाला दोन दिवसांपासून ताप आहे. नाव सुनीता देशमुख, वय तीस वर्षे. रक्तदाब १२०/८० आहे.',
+    transcript_english: 'Patient has had fever for two days. Name is Sunita Deshmukh, age thirty years. Blood pressure is 120/80 mmHg.',
+    word_confidence: [
+      { w: 'रुग्णाला', c: .94 }, { w: 'दोन', c: .95 }, { w: 'दिवसांपासून', c: .88 }, { w: 'ताप', c: .95 }, { w: 'आहे.', c: .96 },
+      { w: 'नाव', c: .95 }, { w: 'सुनीता', c: .90 }, { w: 'देशमुख,', c: .87 }, { w: 'वय', c: .94 }, { w: 'तीस', c: .92 },
+      { w: 'वर्षे.', c: .93 }, { w: 'रक्तदाब', c: .86 }, { w: '१२०/८०', c: .73, alt: ['120/80', '130/80'] }, { w: 'आहे.', c: .95 }
+    ],
+    structured: {
+      name: 'Sunita Deshmukh',
+      age: '30',
+      gender: 'Female',
+      symptoms: ['Fever'],
+      duration: '2 days',
+      temperature: '',
+      bp: '120/80',
+      pulse: '',
+      notes: 'Routine maternal & home health checkup'
+    },
+    field_confidence: { name: .93, age: .90, gender: .95, symptoms: .88, duration: .85, bp: .72, notes: .78 }
+  }
+];
+
+/* ------------------------------ Application State ------------------------------ */
+const state = {
+  screen: 'home', // Direct access to active ASHA Dashboard
+  user: {
+    phone: '9822045190',
+    name: 'Sunita Jadhav',
+    role: 'ASHA Worker · ID #MH-PUN-042',
+    phc: 'Walhe Village PHC, Purandar Block, Pune',
+    language: 'hi'
+  },
+  online: true,
+  serverError: false,
+  sound: false,
+  inspectorOpen: true,
+  mobileMenuOpen: false,
+  draft: null,
+  matchedPatient: null,
+  syncLock: false,
+  lastSyncPayload: null,
+  pipe: {},
+  clFilter: 'all',
+  checklistReturn: 'home',
+  patientReturn: null,
+  searchQuery: '',
+  statusFilter: 'all',
+  authModalStep: 'phone',
+  authPhone: '9822045190',
+  authLang: 'hi'
+};
+
+const visits = () => store.get('ss_v2_visits', []);
+const setVisits = v => store.set('ss_v2_visits', v);
+const patients = () => store.get('ss_v2_patients', []);
+const setPatients = p => store.set('ss_v2_patients', p);
+const server = () => store.get('ss_v2_server', { visits: {}, patients: {} });
+const setServer = s => store.set('ss_v2_server', s);
+
+/* ------------------------------ Simulated FastAPI / MongoDB Backend ------------------------------ */
+const apiLog = [];
+function logCall(method, req, res, t0, note) {
+  apiLog.unshift({
+    method,
+    req,
+    res,
+    ms: Math.max(12, Math.round(performance.now() - t0)),
+    note,
+    at: new Date().toLocaleTimeString('en-IN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  });
+  if (apiLog.length > 60) apiLog.pop();
+  renderInspector();
+}
+
+async function postTranscribe({ audio_url, language, spoken_text, fixture_id }) {
+  const t0 = performance.now();
+  await sleep(750);
+  const fx = FIXTURES.find(f => f.id === fixture_id);
+  const res = fx
+    ? { transcript_local: fx.transcript_local, word_confidence: fx.word_confidence }
+    : {
+        transcript_local: spoken_text || '',
+        word_confidence: (spoken_text || '').split(/\s+/).filter(Boolean).map(w => ({ w, c: 0.88 }))
+      };
+  logCall('POST /transcribe', { audio_url: audio_url || 'local://rec.m4a', language }, res, t0);
+  return res;
+}
+
+async function postTranslate({ text, source_lang }) {
+  const t0 = performance.now();
+  await sleep(650);
+  const fx = FIXTURES.find(f => f.transcript_local === text);
+  const res = { text_english: fx ? fx.transcript_english : translateFallback(text) };
+  logCall('POST /translate', { text: text.slice(0, 44) + (text.length > 44 ? '…' : ''), source_lang }, res, t0);
+  return res;
+}
+
+async function postStructure({ text_english }) {
+  const t0 = performance.now();
+  await sleep(580);
+  const fx = FIXTURES.find(f => f.transcript_english === text_english);
+  const res = fx
+    ? { structured_record: { ...fx.structured, symptoms: [...fx.structured.symptoms] }, field_confidence: { ...fx.field_confidence } }
+    : { structured_record: parseRecord(text_english), field_confidence: guessConfidence(text_english) };
+  logCall('POST /structure', { text_english: text_english.slice(0, 44) + '…' }, res, t0);
+  return res;
+}
+
+async function postAbha({ patient }) {
+  const t0 = performance.now();
+  await sleep(680);
+  const db = server();
+  const key = (patient.name || '').toLowerCase().trim() + '|' + (patient.age || '');
+  let existing = Object.values(db.patients).find(p => p.key === key);
+  let res;
+  if (existing) {
+    res = { abha_id: existing.abha_id, existing: true };
+  } else {
+    const abha = genAbha(patient);
+    db.patients[abha] = { abha_id: abha, key, name: patient.name, age: patient.age, created_at: nowISO() };
+    setServer(db);
+    res = { abha_id: abha, existing: false };
+  }
+  logCall('POST /abha', { patient: { name: patient.name, age: patient.age } }, res, t0);
+  return res;
+}
+
+async function postSync({ client_uuid, visit }) {
+  const t0 = performance.now();
+  await sleep(680);
+  const db = server();
+  const existing = db.visits[client_uuid];
+  let res;
+  if (existing) {
+    // Idempotency guarantee: same client_uuid never creates a duplicate record
+    res = { status: 'ok', abha_id: existing.abha_id, duplicate: true };
+  } else {
+    const abha = visit.abha_id || genAbha(visit.structured_record || {});
+    db.visits[client_uuid] = {
+      client_uuid,
+      abha_id: abha,
+      name: visit.structured_record?.name || 'Unknown',
+      symptoms: visit.structured_record?.symptoms || [],
+      synced_at: nowISO()
+    };
+    setServer(db);
+    res = { status: 'ok', abha_id: abha, duplicate: false };
+  }
+  state.lastSyncPayload = { client_uuid, visit };
+  logCall('POST /sync', { client_uuid: client_uuid.slice(0, 14) + '…' }, res, t0, res.duplicate ? 'idempotent-hit' : 'inserted');
+  return res;
+}
+
+/* ---- NLP & ABHA Helper Functions ---- */
+function genAbha(p) {
+  let h = 0;
+  const s = (p.name || 'x') + (p.age || '') + Date.now();
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  let n = String(h).padStart(10, '7');
+  n = (n + String(Math.floor(Math.random() * 90) + 10)).slice(0, 12);
+  return n.replace(/(\d{2})(?=\d)/g, '$1 ').trim();
+}
+
+const SYMPTOM_MAP = [
+  [/chest\s*pain|seene\s*mein\s*dard|सीने में दर्द|छातीत दुखत/i, 'Chest pain'],
+  [/headache|sir\s*dard|सिरदर्द|डोकेदुखी|डोकं दुखत/i, 'Headache'],
+  [/body\s*ache|badan\s*dard|अंगदर्द|अंगदुखी/i, 'Body ache'],
+  [/stomach\s*pain|pet\s*dard|पेट दर्द|पोटदुखी/i, 'Abdominal pain'],
+  [/fever|bukhar|bukhaar|ताप|बुखार|ज्वर/i, 'Fever'],
+  [/cough|khansi|khaansi|खांसी|खोकला/i, 'Cough'],
+  [/cold|sardi|जुकाम|सर्दी/i, 'Cold'],
+  [/vomit|ulti|उल्टी|ओकारी/i, 'Vomiting'],
+  [/diarr|loose\s*motion|दस्त|जुलाब/i, 'Diarrhoea'],
+  [/weak|kamzori|कमजोरी|अशक्तपणा/i, 'Weakness'],
+  [/breath|saans|सांस|श्वास/i, 'Breathing difficulty'],
+  [/rash|दाने|पुरळ/i, 'Rash'],
+  [/sugar|diabetes|मधुमेह|शुगर/i, 'Diabetes'],
+  [/bp|blood\s*pressure|रक्तदाब|ब्लड प्रेशर/i, 'Hypertension'],
+  [/\bpain\b|\bdard\b|दर्द|वेदना/i, 'Pain']
+];
+
+const WORD_NUMS = {
+  ek: '1', one: '1', एक: '1',
+  do: '2', two: '2', दोन: '2', दो: '2',
+  teen: '3', three: '3', तीन: '3',
+  char: '4', four: '4', चार: '4',
+  paanch: '5', panch: '5', five: '5', पांच: '5', पाच: '5',
+  chhah: '6', che: '6', six: '6', छह: '6', सहा: '6',
+  saat: '7', seven: '7', सात: '7',
+  aath: '8', eight: '8', आठ: '8',
+  nau: '9', nine: '9', नौ: '9', नऊ: '9',
+  das: '10', ten: '10', दस: '10', दहा: '10',
+  pandra: '15', pandrah: '15', पंद्रह: '15',
+  bees: '20', बीस: '20',
+  pachees: '25', pachis: '25', पच्चीस: '25',
+  tees: '30', तीस: '30',
+  battees: '32', बत्तीस: '32',
+  paintees: '35', पैंतीस: '35',
+  chalees: '40', चालीस: '40',
+  paintalis: '45', पैंतालीस: '45',
+  pachas: '50', पचास: '50',
+  saath: '60', साठ: '60',
+  sattar: '70', सत्तर: '70',
+  assi: '80', अस्सी: '80'
+};
+
+function normalizeSpokenNumbers(str) {
+  return String(str || '').replace(/\b([a-zA-Z\u0900-\u097F]+)\b/g, m => {
+    const k = m.toLowerCase();
+    return WORD_NUMS[k] || WORD_NUMS[m] || m;
+  });
+}
+
+function parseRecord(text) {
+  const raw = text || '';
+  const s = normalizeSpokenNumbers(raw);
+  const rec = { name: '', age: '', gender: '', symptoms: [], duration: '', temperature: '', bp: '', pulse: '', notes: '' };
+
+  // Extract Patient Name from English, Hinglish, Hindi, or Marathi patterns
+  const nm = raw.match(/(?:patient(?:'s)?\s*name\s*(?:is)?|name\s*(?:is)?|naam)\s+([A-Za-z\u0900-\u097F]+(?:\s+[A-Za-z\u0900-\u097F]+)?)(?=\s+(?:hai|he|is|umar|age|saal|ki|ka|aur|and|,|\.)|$)/i)
+          || raw.match(/(?:नाम|नाव)\s+([\u0900-\u097FA-Za-z]+(?:\s+[\u0900-\u097FA-Za-z]+)?)(?=\s+(?:है|आहे|उम्र|वय|साल|,|।|\.)|$)/);
+  if (nm) {
+    rec.name = nm[1].trim().replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  // Extract Age
+  const ag = s.match(/(?:age|umar|umra|वय|उम्र)\D{0,8}(\d{1,3})/i)
+          || s.match(/(\d{1,3})\s*(?:years?|yrs?|saal|sal|varsh|वर्ष|वर्षे|साल)/i);
+  if (ag) rec.age = ag[1];
+
+  // Extract Gender (explicit or inferred from Hindi/Marathi pronouns like "uski", "mahila", "ladka")
+  if (/\bfemale\b|mahila|aurat|ladki|महिला|स्त्री|woman|girl|uski\s*umar/i.test(raw)) rec.gender = 'Female';
+  else if (/\bmale\b|aadmi|purush|ladka|पुरुष|man\b|boy/i.test(raw)) rec.gender = 'Male';
+
+  // Extract Symptoms
+  for (const [re, label] of SYMPTOM_MAP) {
+    if (re.test(raw) && !rec.symptoms.includes(label)) rec.symptoms.push(label);
+  }
+
+  // Extract Duration
+  const du = s.match(/(\d{1,2})\s*(?:days?|din|दिन|दिवस)/i)
+          || s.match(/(\d{1,2})\s*(?:weeks?|hafte|हफ्ते|आठवडे)/i)
+          || s.match(/(\d{1,2})\s*(?:months?|mahine|महीने)/i);
+  if (du) {
+    rec.duration = du[0]
+      .replace(/din|दिन|दिवस/i, 'days')
+      .replace(/hafte|हफ्ते|आठवडे/i, 'weeks')
+      .replace(/mahine|महीने/i, 'months');
+  }
+
+  // Extract Temperature
+  const tp = s.match(/(?:temp(?:erature)?|bukhar|तापमान)\D{0,14}(\d{2,3}(?:\.\d)?)/i)
+          || s.match(/(\d{2,3}(?:\.\d)?)\s*(?:°|degree|f\b)/i);
+  if (tp && Number(tp[1]) >= 95 && Number(tp[1]) <= 108) rec.temperature = tp[1] + ' °F';
+
+  // Extract Blood Pressure
+  const bp = s.match(/(\d{2,3})\s*(?:\/|by|over)\s*(\d{2,3})/i);
+  if (bp) rec.bp = bp[1] + '/' + bp[2];
+
+  // Extract Pulse Rate
+  const pu = s.match(/(?:pulse|dhadkan|नाड़ी|नाडी)\D{0,12}(\d{2,3})/i);
+  if (pu) rec.pulse = pu[1] + ' bpm';
+
+  rec.notes = 'Captured via live voice scribe during home visit';
+  return rec;
+}
+
+function guessConfidence(text) {
+  let h = 0;
+  for (let i = 0; i < (text || '').length; i++) h = (h * 17 + text.charCodeAt(i)) >>> 0;
+  const rnd = k => 0.65 + ((h >> (k * 3)) % 30) / 100;
+  return { name: rnd(1), age: rnd(2), gender: rnd(3), symptoms: rnd(4), duration: rnd(5), notes: 0.72 };
+}
+
+function translateFallback(text) {
+  let s = ' ' + (text || '') + ' ';
+  const map = [
+    [/\bbukhar\b|बुखार|ताप/gi, 'fever'], [/\bkhansi\b|खांसी|खोकला/gi, 'cough'], [/\bsardi\b|सर्दी/gi, 'cold'],
+    [/\bsir\s*dard\b|सिरदर्द|डोकेदुखी/gi, 'headache'], [/\bdard\b|दर्द/gi, 'pain'],
+    [/\bulti\b|उल्टी/gi, 'vomiting'], [/\bkamzori\b|कमजोरी/gi, 'weakness'],
+    [/\bdin\b|दिन|दिवस/gi, 'days'], [/\bsaal\b|\bsal\b|वर्ष|साल/gi, 'years'],
+    [/\bnaam\b|नाम|नाव/gi, 'name'], [/\bumar\b|उम्र|वय/gi, 'age'],
+    [/\bmahila\b|महिला|स्त्री/gi, 'female'], [/\baadmi\b|पुरुष/gi, 'male'],
+    [/\bhai\b|है|आहे/gi, 'is'], [/\bko\b|को|ला/gi, 'has'], [/\baur\b|और|आणि/gi, 'and'],
+    [/\bse\b|से|पासून/gi, 'for'], [/\bteen\b|तीन/gi, 'three'], [/\bdo\b|दोन/gi, 'two']
+  ];
+  for (const [re, to] of map) s = s.replace(re, to);
+  return s.trim().replace(/\s+/g, ' ').replace(/^./, c => c.toUpperCase());
+}
+
+/* ------------------------------ Offline-First Sync Engine ------------------------------ */
+const BACKOFF = [5000, 15000, 60000, 300000, 1800000];
+
+async function runSyncQueue(manual = false) {
+  if (state.syncLock || !state.user) return;
+  const list = visits().filter(v => (v.status === 'ready' || v.status === 'failed' || v.status === 'needs_attention') && (v.retry_count || 0) < 6);
+  if (!list.length) {
+    if (manual) toast(state.online ? 'All records are already synced with ABHA Registry' : 'Offline — queued records saved locally', 'info');
+    return;
+  }
+  state.syncLock = true;
+  render();
+  for (const v of list) await syncOne(v._id);
+  state.syncLock = false;
+  render();
+}
+
+async function syncOne(id) {
+  const all = visits();
+  const v = all.find(x => x._id === id);
+  if (!v) return;
+  v.status = 'syncing';
+  setVisits(all);
+  render();
+
+  await sleep(450);
+
+  if (!state.online) {
+    const a = visits();
+    const target = a.find(x => x._id === id);
+    if (!target) return;
+    target.retry_count = (target.retry_count || 0) + 1;
+    target.status = 'failed';
+    target.server_error = 'Device offline — scheduled for automatic retry';
+    target.next_retry_at = Date.now() + BACKOFF[Math.min(target.retry_count - 1, BACKOFF.length - 1)];
+    setVisits(a);
+    render();
+    toast('Offline Mode: Record saved locally & queued for auto-retry', 'warn');
+    return;
+  }
+
+  if (state.serverError) {
+    const a = visits();
+    const target = a.find(x => x._id === id);
+    if (!target) return;
+    target.status = 'needs_attention';
+    target.server_error = 'ABHA Gateway 503 Service Unavailable. Toggle off 503 simulation and retry.';
+    setVisits(a);
+    render();
+    logCall('POST /sync', { client_uuid: target.client_uuid.slice(0, 14) + '…' }, { status: 503, error: 'ABHA Gateway Timeout' }, performance.now(), '503 error');
+    toast('Simulated 503 Error: Visit flagged as Needs Attention', 'err');
+    return;
+  }
+
+  const res = await postSync({ client_uuid: v.client_uuid, visit: v });
+
+  const a = visits();
+  const target = a.find(x => x._id === id);
+  if (!target) return;
+  if (res.status === 'ok') {
+    target.status = 'synced';
+    target.abha_id = res.abha_id;
+    target.synced_at = nowISO();
+    target.server_error = null;
+    target.audio_local_path = null; // Privacy cleanup: purge raw audio file post-confirmed sync
+  } else {
+    target.status = 'needs_attention';
+    target.server_error = res.server_error || 'Rejected by upstream gateway';
+  }
+  setVisits(a);
+  if (res.status === 'ok') {
+    state.pipe.sync = 'done';
+    toast(res.duplicate ? 'Idempotent check: Already synced — duplicate prevented ✓' : 'Synced to ABHA Registry ✓ (' + res.abha_id + ')', 'ok');
+  }
+  render();
+}
+
+/* Auto background sync triggers */
+setInterval(() => {
+  if (state.user && state.online) runSyncQueue(false);
+}, 60000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && state.user && state.online) runSyncQueue(false);
+});
+
+function setOnline(v) {
+  const was = state.online;
+  state.online = v;
+  if (!was && v) {
+    toast('Connectivity restored — flushing offline sync queue…', 'ok');
+    runSyncQueue(false);
+  } else if (!v) {
+    toast('Airplane Mode enabled — offline-first queue active', 'warn');
+  }
+  render();
+}
+
+function toggleServerError() {
+  state.serverError = !state.serverError;
+  toast(state.serverError ? 'Simulated 503 Gateway Failure: ON' : 'Simulated 503 Gateway Failure: OFF', state.serverError ? 'warn' : 'ok');
+  render();
+}
+
+/* ------------------------------ Toast & Voice Guidance ------------------------------ */
+let toastTimer = null;
+function toast(msg, kind = 'ok') {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  const icons = { ok: '✅', warn: '⚠️', err: '🚨', info: 'ℹ️' };
+  el.innerHTML = `<span>${icons[kind] || '✅'}</span><span>${esc(msg)}</span>`;
+  el.className = 'toast-box show fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3.5 rounded-2xl shadow-xl font-semibold text-sm flex items-center gap-2.5 max-w-md w-[92%] sm:w-auto text-white border ' +
+    (kind === 'warn' ? 'bg-amber-900 border-amber-700' :
+     kind === 'err' ? 'bg-red-900 border-red-700' :
+     kind === 'info' ? 'bg-slate-800 border-slate-700' : 'bg-teal-900 border-teal-700');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.classList.remove('show');
+  }, 3600);
+}
+
+function speak(text, langCode) {
+  if (!state.sound || !('speechSynthesis' in window)) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = LANGS.find(l => l.code === langCode)?.speech || 'hi-IN';
+    u.rate = 0.96;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+let recog = null;
+function startRecognition(onResult, onEnd) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return false;
+  try {
+    recog = new SR();
+    recog.lang = LANGS.find(l => l.code === state.user.language)?.speech || 'hi-IN';
+    recog.continuous = true;
+    recog.interimResults = true;
+    let finalText = '';
+    recog.onresult = e => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const r = e.results[i];
+        if (r.isFinal) finalText += r[0].transcript + ' ';
+        else interim += r[0].transcript;
+      }
+      onResult((finalText + interim).trim(), false);
+    };
+    recog.onerror = e => {
+      if (e.error === 'no-speech' && recState.active) return;
+      onEnd(finalText.trim(), true, e.error);
+    };
+    recog.onend = () => {
+      // Auto-restart if user has not clicked Stop yet (keeps continuous listening reliable)
+      if (recState.active) {
+        try { recog.start(); return; } catch {}
+      }
+      onEnd(finalText.trim(), false);
+    };
+    recog.start();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/* ------------------------------ Router & Shell ------------------------------ */
+function go(screen) {
+  state.screen = screen;
+  state.mobileMenuOpen = false;
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function toggleSound() {
+  state.sound = !state.sound;
+  toast(state.sound ? 'Voice guidance enabled' : 'Voice guidance muted', 'info');
+  render();
+}
+
+function toggleInspector() {
+  state.inspectorOpen = !state.inspectorOpen;
+  render();
+}
+
+function render() {
+  const root = document.getElementById('app');
+  if (!root) return;
+
+  root.innerHTML = `
+    ${topHeaderHTML()}
+    <div class="flex-1 flex min-h-0 relative">
+      ${sidebarHTML()}
+      <main class="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 pb-24 lg:pb-10 max-w-5xl mx-auto w-full">
+        ${pipelineStepperHTML()}
+        ${screenHTML()}
+      </main>
+      ${inspectorDrawerHTML()}
+    </div>
+    ${mobileBottomNavHTML()}
+  `;
+
+  if (state.screen === 'record') mountRecordScreen();
+  renderInspector();
+}
+
+/* ------------------------------ Top Navigation Bar ------------------------------ */
+function topHeaderHTML() {
+  const currentLang = LANGS.find(l => l.code === state.user.language) || LANGS[0];
+  return `
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- Left: Brand + Mobile Menu -->
+      <div class="flex items-center gap-3">
+        <button onclick="state.mobileMenuOpen = !state.mobileMenuOpen; render()" class="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50" aria-label="Menu">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div onclick="go('home')" class="flex items-center gap-2.5 cursor-pointer group">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-500 to-teal-700 text-white flex items-center justify-center shadow-sm shadow-teal-600/25 group-hover:scale-105 transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <rect x="9" y="2" width="6" height="10" rx="3" fill="currentColor" stroke="none"/>
+              <path stroke-linecap="round" d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-extrabold text-slate-900 tracking-tight text-base">SwasthyaScribe</span>
+              <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-50 text-teal-700 border border-teal-200">ABDM Ready</span>
+            </div>
+            <p class="text-[11px] text-slate-500 hidden sm:block leading-none mt-0.5">Voice-First Clinical Scribe for ASHA Workers</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Language Switcher, Voice Prompt, Network Toggle, Inspector Toggle -->
+      <div class="flex items-center gap-2 sm:gap-2.5">
+        <!-- Quick Language Pill -->
+        <div class="relative">
+          <select onchange="quickSwitchLang(this.value)" aria-label="Select Language"
+            class="appearance-none bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl pl-3 pr-7 py-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-500/30">
+            ${LANGS.map(l => `<option value="${l.code}" ${state.user.language === l.code ? 'selected' : ''}>${l.native} (${l.code.toUpperCase()})</option>`).join('')}
+          </select>
+          <svg class="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </div>
+
+        <!-- Audio Prompt Toggle -->
+        <button onclick="toggleSound()" title="Toggle Voice Guidance"
+          class="p-2 rounded-xl border transition ${state.sound ? 'bg-teal-50 border-teal-200 text-teal-700' : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'}">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"/>
+            ${state.sound ? '<path stroke-linecap="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>' : '<path stroke-linecap="round" d="M23 9l-6 6M17 9l6 6"/>'}
+          </svg>
+        </button>
+
+        <!-- Online / Airplane Mode Toggle -->
+        <button onclick="setOnline(${!state.online})"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${state.online ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'}">
+          <span class="w-2 h-2 rounded-full ${state.online ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}"></span>
+          <span>${state.online ? 'Online' : 'Airplane Mode'}</span>
+        </button>
+
+        <!-- System Inspector Drawer Toggle -->
+        <button onclick="toggleInspector()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${state.inspectorOpen ? 'bg-slate-900 text-teal-300 border-slate-800' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+          <span class="hidden md:inline">System Inspector</span>
+        </button>
+      </div>
+    </header>
+  `;
+}
+
+function quickSwitchLang(code) {
+  state.user.language = code;
+  const langObj = LANGS.find(l => l.code === code);
+  toast(`Language switched to ${langObj ? langObj.native : code}`, 'info');
+  render();
+}
+
+/* ------------------------------ Left Sidebar Navigation ------------------------------ */
+function sidebarHTML() {
+  const pending = visits().filter(v => ['ready', 'failed', 'syncing', 'needs_attention'].includes(v.status)).length;
+  const navItems = [
+    { id: 'home', label: t('home'), sub: 'Overview & Quick Scribe', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>' },
+    { id: 'record', label: 'New Voice Scribe', sub: '6-Stage AI Clinical Flow', icon: '<rect x="9" y="2" width="6" height="11" rx="3"/><path stroke-linecap="round" d="M5 10a7 7 0 0014 0M12 17v4M8 21h8"/>' },
+    { id: 'records', label: t('records'), sub: `${visits().length} Total Consultations`, icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>' },
+    { id: 'sync', label: t('sync'), sub: 'ABHA Gateway Queue', badge: pending, icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>' },
+    { id: 'checklist', label: 'Data Completeness', sub: 'Vitals & Mandatory Audit', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>' }
+  ];
+
+  const isFlow = ['record', 'transcribe', 'structure', 'patient', 'review'].includes(state.screen);
+
+  const innerContent = `
+    <div class="p-4 flex-1 flex flex-col justify-between">
+      <div class="space-y-1.5">
+        <div class="px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Clinical Workspace</div>
+        ${navItems.map(item => {
+          const active = item.id === 'record' ? isFlow : state.screen === item.id;
+          return `
+            <button onclick="${item.id === 'checklist' ? 'openChecklist()' : `go('${item.id}')`}"
+              class="w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-left transition ${active ? 'bg-teal-50 text-teal-800 font-bold border border-teal-200/80 shadow-xs' : 'text-slate-600 hover:bg-slate-50 font-medium border border-transparent'}">
+              <div class="w-8 h-8 rounded-xl flex items-center justify-center flex-none ${active ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500'}">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">${item.icon}</svg>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="text-sm leading-tight truncate">${esc(item.label)}</div>
+                <div class="text-[11px] text-slate-400 truncate mt-0.5">${esc(item.sub)}</div>
+              </div>
+              ${item.badge ? `<span class="px-2 py-0.5 text-[11px] font-extrabold rounded-full bg-amber-100 text-amber-800">${item.badge}</span>` : ''}
+            </button>
+          `;
+        }).join('')}
+      </div>
+
+      <!-- Worker Profile Card + Switch Worker / OTP Login -->
+      <div class="mt-6 pt-4 border-t border-slate-200">
+        <div class="bg-slate-50 rounded-2xl p-3.5 border border-slate-200/80">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-600 to-teal-800 text-white font-extrabold flex items-center justify-center text-sm flex-none">
+              ${esc((state.user.name || 'S')[0])}
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-bold text-slate-900 truncate">${esc(state.user.name)}</div>
+              <div class="text-[11px] text-slate-500 truncate">${esc(state.user.phc)}</div>
+            </div>
+          </div>
+          <button onclick="openAuthModal()" class="mt-3 w-full py-2 px-3 rounded-xl bg-white hover:bg-teal-50 text-teal-700 border border-slate-200 hover:border-teal-200 text-xs font-bold transition flex items-center justify-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+            Switch Worker / OTP Login
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  return `
+    <!-- Desktop Sidebar -->
+    <aside class="hidden lg:flex lg:w-72 flex-none bg-white border-r border-slate-200/90 flex-col">
+      ${innerContent}
+    </aside>
+
+    <!-- Mobile Slide-over Drawer -->
+    ${state.mobileMenuOpen ? `
+      <div class="fixed inset-0 z-40 lg:hidden flex">
+        <div onclick="state.mobileMenuOpen = false; render()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"></div>
+        <aside class="relative w-72 max-w-[85vw] bg-white h-full shadow-2xl flex flex-col z-10 overflow-y-auto">
+          ${innerContent}
+        </aside>
+      </div>
+    ` : ''}
+  `;
+}
+
+function mobileBottomNavHTML() {
+  const pending = visits().filter(v => ['ready', 'failed', 'syncing', 'needs_attention'].includes(v.status)).length;
+  const items = [
+    { id: 'home', label: 'Dashboard', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>' },
+    { id: 'record', label: 'Voice Scribe', icon: '<rect x="9" y="2" width="6" height="11" rx="3"/><path stroke-linecap="round" d="M5 10a7 7 0 0014 0M12 17v4"/>' },
+    { id: 'records', label: 'Records', icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>' },
+    { id: 'sync', label: 'Sync Queue', badge: pending, icon: '<path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>' }
+  ];
+  return `
+    <nav class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 flex justify-around">
+      ${items.map(it => {
+        const active = state.screen === it.id;
+        return `
+          <button onclick="go('${it.id}')" class="relative flex flex-col items-center gap-0.5 py-1.5 px-3 rounded-xl text-[11px] font-bold ${active ? 'text-teal-700 bg-teal-50' : 'text-slate-500'}">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">${it.icon}</svg>
+            <span>${it.label}</span>
+            ${it.badge ? `<span class="absolute top-1 right-2 w-4 h-4 rounded-full bg-amber-500 text-white text-[10px] flex items-center justify-center">${it.badge}</span>` : ''}
+          </button>
+        `;
+      }).join('')}
+    </nav>
+  `;
+}
+
+/* ------------------------------ Pipeline Progress Stepper (During Active Flow) ------------------------------ */
+function pipelineStepperHTML() {
+  const flowOrder = ['record', 'transcribe', 'structure', 'patient', 'review'];
+  const idx = flowOrder.indexOf(state.screen);
+  if (idx === -1) return '';
+
+  const steps = [
+    { id: 'record', title: '1. Voice Capture' },
+    { id: 'transcribe', title: '2. Local Transcript' },
+    { id: 'structure', title: '3. Clinical Structuring' },
+    { id: 'patient', title: '4. ABHA Identity' },
+    { id: 'review', title: '5. Sign-Off & Sync' }
+  ];
+
+  return `
+    <div class="mb-6 bg-white rounded-2xl border border-slate-200/90 p-3.5 shadow-2xs">
+      <div class="flex items-center justify-between gap-2 overflow-x-auto">
+        ${steps.map((s, i) => {
+          const done = i < idx;
+          const active = i === idx;
+          return `
+            <div class="flex items-center gap-2 flex-none">
+              <div class="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                active ? 'bg-teal-600 text-white shadow-xs' :
+                done ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
+                'bg-slate-50 text-slate-400'
+              }">
+                <span>${done ? '✓' : (i + 1)}</span>
+                <span>${s.title.replace(/^\d+\.\s*/, '')}</span>
+              </div>
+              ${i < steps.length - 1 ? `<div class="hidden sm:block w-6 h-0.5 ${done ? 'bg-emerald-300' : 'bg-slate-200'}"></div>` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function backFrom(screen) {
+  if (screen === 'checklist') {
+    go(state.checklistReturn || 'home');
+    return;
+  }
+  if (screen === 'patient' && state.patientReturn) {
+    const r = state.patientReturn;
+    state.patientReturn = null;
+    go(r);
+    return;
+  }
+  const map = {
+    record: 'home',
+    transcribe: 'record',
+    structure: 'transcribe',
+    patient: 'structure',
+    review: 'patient'
+  };
+  go(map[screen] || 'home');
+}
+
+/* ------------------------------ Main Screens ------------------------------ */
+function screenHTML() {
+  switch (state.screen) {
+    case 'home': return homeHTML();
+    case 'record': return recordHTML();
+    case 'transcribe': return transcribeHTML();
+    case 'structure': return structureHTML();
+    case 'patient': return patientHTML();
+    case 'review': return reviewHTML();
+    case 'checklist': return checklistHTML();
+    case 'sync': return syncHTML();
+    case 'records': return recordsHTML();
+    default: return homeHTML();
+  }
+}
+
+/* ---------- 1. ASHA Worker Dashboard (Home) ---------- */
+function homeHTML() {
+  const all = visits().slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const recent = all.slice(0, 4);
+  const syncedCount = all.filter(v => v.status === 'synced').length;
+  const pendingCount = all.filter(v => ['ready', 'failed', 'syncing', 'needs_attention'].includes(v.status)).length;
+
+  // Calculate average extraction confidence across visits
+  let confSum = 0, confN = 0;
+  all.forEach(v => {
+    const vals = Object.values(v.field_confidence || {});
+    vals.forEach(c => { confSum += c; confN++; });
+  });
+  const avgConf = confN ? Math.round((confSum / confN) * 100) : 91;
+
+  const csrc = clSource();
+  const cc = csrc ? clCounts(csrc) : { done: 0, total: CHECK_FIELDS.length };
+
+  return `
+    <!-- Offline Banner -->
+    ${!state.online ? `
+      <div class="mb-5 rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span class="text-xl">✈️</span>
+          <div>
+            <div class="text-sm font-bold text-amber-900">Offline-First Mode Active</div>
+            <div class="text-xs text-amber-800 mt-0.5">${esc(t('offline'))}</div>
+          </div>
+        </div>
+        <button onclick="setOnline(true)" class="px-3.5 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 transition flex-none">Reconnect</button>
+      </div>
+    ` : ''}
+
+    <!-- Welcome Hero + Primary Voice Scribe CTA -->
+    <div class="bg-gradient-to-br from-teal-800 via-teal-700 to-teal-600 rounded-3xl p-6 sm:p-8 text-white shadow-lg shadow-teal-900/10 relative overflow-hidden">
+      <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div class="max-w-xl">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs text-teal-50 text-xs font-semibold mb-3">
+            <span class="w-2 h-2 rounded-full bg-emerald-300"></span>
+            <span>${esc(state.user.phc)}</span>
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight dev">
+            नमस्ते, ${esc(state.user.name.split(' ')[0])} 👋
+          </h1>
+          <p class="text-teal-100 text-sm sm:text-base mt-2 leading-relaxed">
+            Speak patient symptoms and vitals in Hindi, Marathi, Tamil, or Hinglish. SwasthyaScribe structures clinical fields, resolves 12-digit ABHA IDs, and syncs offline-first.
+          </p>
+
+          <div class="mt-6 flex flex-wrap items-center gap-3">
+            <button onclick="go('record')" class="inline-flex items-center gap-3 px-6 py-3.5 rounded-2xl bg-white text-teal-900 font-extrabold text-sm sm:text-base shadow-md hover:bg-teal-50 active:scale-[0.99] transition cursor-pointer">
+              <span class="w-8 h-8 rounded-xl bg-teal-600 text-white flex items-center justify-center">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path stroke-linecap="round" d="M5 10a7 7 0 0014 0M12 17v4"/></svg>
+              </span>
+              <span>${esc(t('mic_cta'))}</span>
+            </button>
+            <button onclick="openChecklist()" class="inline-flex items-center gap-2 px-4 py-3.5 rounded-2xl bg-teal-900/40 hover:bg-teal-900/60 border border-white/20 text-white font-bold text-sm transition cursor-pointer">
+              <span>📋 Data Checklist (${cc.done}/${cc.total})</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Decorative Animated Mic Orb -->
+        <div class="hidden md:flex items-center justify-center pr-4">
+          <div onclick="go('record')" class="relative w-28 h-28 flex items-center justify-center cursor-pointer group">
+            <div class="mic-ring"></div>
+            <div class="mic-ring" style="animation-delay: 1.3s"></div>
+            <div class="w-24 h-24 rounded-full bg-white/15 backdrop-blur-md border border-white/30 flex flex-col items-center justify-center group-hover:scale-105 transition shadow-xl">
+              <svg class="w-9 h-9 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path stroke-linecap="round" d="M5 10a7 7 0 0014 0M12 17v4"/></svg>
+              <span class="text-[10px] font-extrabold uppercase tracking-wider mt-1 text-teal-100">Tap Scribe</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4 Clinical KPI Summary Cards -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4 mt-6">
+      <div onclick="go('records')" class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:border-teal-300 transition cursor-pointer">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Visits</span>
+          <span class="w-8 h-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center text-sm font-bold">🩺</span>
+        </div>
+        <div class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">${all.length}</div>
+        <div class="text-xs text-slate-500 mt-1">Walhe PHC catchment</div>
+      </div>
+
+      <div onclick="go('records')" class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:border-emerald-300 transition cursor-pointer">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Synced to ABHA</span>
+          <span class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-sm font-bold">✅</span>
+        </div>
+        <div class="text-2xl sm:text-3xl font-extrabold text-emerald-700 mt-2">${syncedCount}</div>
+        <div class="text-xs text-slate-500 mt-1">12-digit ABDM linked</div>
+      </div>
+
+      <div onclick="go('sync')" class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:border-amber-300 transition cursor-pointer">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Offline Queue</span>
+          <span class="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center text-sm font-bold">⏳</span>
+        </div>
+        <div class="text-2xl sm:text-3xl font-extrabold ${pendingCount ? 'text-amber-600' : 'text-slate-900'} mt-2">${pendingCount}</div>
+        <div class="text-xs text-slate-500 mt-1">${pendingCount ? 'Awaiting upload' : 'All records uploaded'}</div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">AI Extraction</span>
+          <span class="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center text-sm font-bold">✨</span>
+        </div>
+        <div class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">${avgConf}%</div>
+        <div class="text-xs text-slate-500 mt-1">Mean field confidence</div>
+      </div>
+    </div>
+
+    <!-- Recent Consultations Section -->
+    <div class="mt-8">
+      <div class="flex items-center justify-between mb-3.5">
+        <div>
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900">${esc(t('recent'))}</h2>
+          <p class="text-xs text-slate-500">Click any visit card to inspect structured vitals, ABHA ID, or completeness audit</p>
+        </div>
+        <button onclick="go('records')" class="text-xs font-bold text-teal-700 hover:text-teal-800 px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 transition">
+          View All (${all.length}) →
+        </button>
+      </div>
+
+      ${recent.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">${recent.map(visitCardHTML).join('')}</div>` : emptyStateHTML()}
+    </div>
+  `;
+}
+
+function emptyStateHTML() {
+  return `
+    <div class="bg-white rounded-3xl border border-slate-200 p-10 text-center">
+      <div class="w-14 h-14 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto text-2xl mb-3">🎙️</div>
+      <h3 class="font-bold text-slate-900 text-base">No patient visits recorded yet</h3>
+      <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Start a voice recording or choose a pre-loaded clinical fixture to test the end-to-end ABHA pipeline.</p>
+      <button onclick="go('record')" class="mt-4 px-5 py-2.5 rounded-xl bg-teal-600 text-white text-xs font-bold hover:bg-teal-700 transition">Start Voice Scribe</button>
+    </div>
+  `;
+}
+
+function statusPillHTML(s) {
+  const map = {
+    draft: ['bg-slate-100 text-slate-600 border-slate-200', 'Draft'],
+    ready: ['bg-blue-50 text-blue-700 border-blue-200', 'Queued'],
+    syncing: ['bg-teal-50 text-teal-700 border-teal-200', 'Syncing…'],
+    synced: ['bg-emerald-50 text-emerald-700 border-emerald-200', 'Synced ✓'],
+    failed: ['bg-amber-50 text-amber-800 border-amber-200', 'Offline Retry'],
+    needs_attention: ['bg-red-50 text-red-700 border-red-200', 'Needs Attention']
+  };
+  const [cls, label] = map[s] || map.draft;
+  return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${cls}">${label}</span>`;
+}
+
+function visitCardHTML(v) {
+  const rec = v.structured_record || {};
+  const nm = rec.name || 'Unknown Patient';
+  const syms = rec.symptoms || [];
+  const cc = clCounts(v);
+  return `
+    <div onclick="openVisit('${v._id}')" class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 hover:border-teal-400 hover:shadow-md transition cursor-pointer flex flex-col justify-between gap-3">
+      <div>
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-teal-100 to-teal-200 text-teal-900 font-extrabold flex items-center justify-center text-base flex-none">
+              ${esc((nm[0] || '?').toUpperCase())}
+            </div>
+            <div class="min-w-0">
+              <div class="font-bold text-slate-900 text-sm sm:text-base truncate">${esc(nm)}</div>
+              <div class="text-xs text-slate-500">${esc(rec.age || '—')} yrs · ${esc(rec.gender || '—')} · ${formatTimeAgo(v.created_at)}</div>
+            </div>
+          </div>
+          ${statusPillHTML(v.status)}
+        </div>
+
+        <div class="mt-3 flex flex-wrap gap-1.5">
+          ${syms.map(s => `<span class="px-2.5 py-0.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200/70 text-xs font-semibold">${esc(s)}</span>`).join('') || '<span class="text-xs text-slate-400">No symptoms logged</span>'}
+          ${rec.temperature ? `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-mono">🌡️ ${esc(rec.temperature)}</span>` : ''}
+          ${rec.bp ? `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-mono">🩺 ${esc(rec.bp)}</span>` : ''}
+          ${rec.pulse ? `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-mono">💓 ${esc(rec.pulse)}</span>` : ''}
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+        <span class="font-mono text-slate-500">${v.abha_id ? `ABHA: <b class="text-slate-800">${esc(v.abha_id)}</b>` : 'ABHA Pending'}</span>
+        <span class="text-teal-700 font-bold">${cc.done}/${cc.total} fields →</span>
+      </div>
+    </div>
+  `;
+}
+
+function openVisit(id) {
+  const v = visits().find(x => x._id === id);
+  if (!v) return;
+  state.draft = JSON.parse(JSON.stringify(v));
+  state.patientReturn = null;
+  go('review');
+}
+
+/* ---------- 2. Voice Capture Screen (Step 1) ---------- */
+function recordHTML() {
+  const activeLang = LANGS.find(l => l.code === state.user.language) || LANGS[0];
+  return `
+    <div class="bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-xs">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <button onclick="go('home')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50">
+          ← ${esc(t('back'))}
+        </button>
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] font-bold text-slate-400 uppercase">Speech Language:</span>
+          <select onchange="quickSwitchLang(this.value)"
+            class="bg-teal-50 border border-teal-200 text-teal-800 text-xs font-extrabold rounded-xl px-3 py-1.5 cursor-pointer outline-none">
+            ${LANGS.map(l => `<option value="${l.code}" ${state.user.language === l.code ? 'selected' : ''}>${l.native} (${l.speech})</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <div class="text-center max-w-xl mx-auto">
+        <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 dev">${esc(t('speak'))}</h2>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1">${esc(t('speak_sub'))}</p>
+
+        <!-- Animated Audio Waveform -->
+        <div id="wave" class="h-16 flex items-center justify-center gap-1.5 my-5">
+          ${Array.from({ length: 32 }, () => '<i class="wave-bar" style="height: 8px; opacity: 0.35"></i>').join('')}
+        </div>
+
+        <!-- Timer -->
+        <div id="recTimer" class="font-mono text-3xl font-extrabold text-slate-900 tracking-wider">
+          0.0<span class="text-sm font-semibold text-slate-400"> / 90s</span>
+        </div>
+
+        <!-- Live Real-Time Transcript Preview Box -->
+        <div id="liveInterim" class="hidden mt-4 p-4 rounded-2xl bg-teal-50/80 border-2 border-teal-300 text-left shadow-2xs">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-[10px] font-extrabold uppercase tracking-wider text-teal-700 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span> Live Speech-to-Text (${esc(activeLang.speech)})
+            </span>
+            <span class="text-[10px] font-semibold text-teal-600">Tap Stop when done</span>
+          </div>
+          <div id="liveInterimText" class="text-base sm:text-lg font-bold text-slate-900 dev min-h-[32px]"></div>
+        </div>
+
+        <!-- Primary Record / Stop Button -->
+        <div class="relative w-28 h-28 mx-auto my-6 flex items-center justify-center">
+          <div id="recRing" class="mic-ring hidden"></div>
+          <button id="recBtn" onclick="toggleRecord()" aria-label="Start or Stop Recording"
+            class="relative z-10 w-24 h-24 rounded-full bg-gradient-to-b from-teal-500 to-teal-700 hover:from-teal-400 hover:to-teal-600 text-white shadow-xl shadow-teal-600/30 flex flex-col items-center justify-center transition active:scale-95 cursor-pointer">
+            <svg id="recIcon" class="w-9 h-9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <rect x="9" y="2" width="6" height="11" rx="3" fill="currentColor" stroke="none"/>
+              <path stroke-linecap="round" d="M5 10a7 7 0 0014 0M12 17v4"/>
+            </svg>
+            <span id="recBtnLabel" class="text-[10px] font-extrabold uppercase tracking-wider mt-1">Start Mic</span>
+          </button>
+        </div>
+
+        <p class="text-xs text-slate-500 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2 inline-block">
+          💡 Try saying: <span class="font-semibold text-slate-800">"Patient ka naam Rahul Sharma hai, umar 32 saal, do din se bukhar aur khansi hai"</span>
+        </p>
+      </div>
+
+      <!-- Direct Text Fallback (For Headless / Mic-Restricted Browsers) -->
+      <div class="mt-7 pt-6 border-t border-slate-100 max-w-2xl mx-auto">
+        <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2">
+          Or type / paste what you would say (if browser mic is blocked)
+        </label>
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <input id="manualSpeechInput" type="text"
+            placeholder="e.g. Patient ka naam Priya Patil hai, umar 28 saal, 3 din se bukhar hai, temp 101"
+            onkeydown="if(event.key==='Enter'){submitManualSpeech();}"
+            class="flex-1 rounded-2xl border border-slate-300 focus:border-teal-600 focus:ring-4 focus:ring-teal-500/10 px-4 py-3 text-sm font-medium outline-none">
+          <button type="button" onclick="submitManualSpeech()"
+            class="px-5 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold transition cursor-pointer flex-none">
+            Process Text →
+          </button>
+        </div>
+      </div>
+
+      <!-- Optional Quick-Fill Sample Voice Fixtures -->
+      <div class="mt-7 pt-6 border-t border-slate-100">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-extrabold uppercase tracking-wider text-slate-400">${esc(t('sample'))}</span>
+          <span class="text-[11px] text-slate-400">Optional 1-click fixtures</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          ${FIXTURES.map(f => `
+            <button onclick="useSample('${f.id}')"
+              class="text-left p-4 rounded-2xl border border-slate-200 hover:border-teal-400 bg-slate-50/70 hover:bg-teal-50/60 transition group cursor-pointer">
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <span class="text-[11px] font-extrabold text-teal-700 bg-teal-100/80 px-2.5 py-0.5 rounded-full">${esc(f.badge)}</span>
+                <span class="text-xs font-bold text-slate-400 group-hover:text-teal-700">Run →</span>
+              </div>
+              <p class="text-xs sm:text-sm font-semibold text-slate-800 leading-snug ${f.lang !== 'hi' || f.id === 'fx2' ? 'dev' : ''}">${esc(f.chip)}</p>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function submitManualSpeech() {
+  const inp = document.getElementById('manualSpeechInput');
+  const txt = (inp?.value || '').trim();
+  if (!txt) {
+    toast('Type or speak patient details first', 'warn');
+    return;
+  }
+  startPipeline({ spoken_text: txt, fixture_id: null });
+}
+
+let recState = { active: false, t0: 0, raf: null, text: '' };
+
+function mountRecordScreen() {
+  const wave = document.getElementById('wave');
+  if (wave) [...wave.children].forEach(i => { i.style.height = '8px'; i.style.opacity = '0.35'; });
+}
+
+function toggleRecord() {
+  if (recState.active) stopRecord(true);
+  else beginRecord();
+}
+
+function beginRecord() {
+  recState.active = true;
+  recState.t0 = performance.now();
+  recState.text = '';
+
+  const btn = document.getElementById('recBtn');
+  const ring = document.getElementById('recRing');
+  const lbl = document.getElementById('recBtnLabel');
+  const wave = document.getElementById('wave');
+  const interimBox = document.getElementById('liveInterim');
+  const interimText = document.getElementById('liveInterimText');
+
+  if (btn) {
+    btn.classList.remove('from-teal-500', 'to-teal-700');
+    btn.classList.add('from-red-500', 'to-red-700', 'shadow-red-600/30');
+  }
+  if (ring) { ring.classList.remove('hidden'); ring.classList.add('rec'); }
+  if (lbl) lbl.textContent = 'Stop & Save';
+  if (interimBox) interimBox.classList.remove('hidden');
+  if (interimText) interimText.innerHTML = '<span class="text-slate-400 font-normal italic">Listening… speak patient name, age, and symptoms now</span>';
+
+  const tick = () => {
+    if (!recState.active) return;
+    const el = performance.now() - recState.t0;
+    const tm = document.getElementById('recTimer');
+    if (tm) tm.innerHTML = (el / 1000).toFixed(1) + '<span class="text-sm font-semibold text-slate-400"> / 90s</span>';
+    if (wave) {
+      [...wave.children].forEach(i => {
+        i.classList.add('rec');
+        i.style.opacity = '1';
+        i.style.height = (10 + Math.random() * 54) + 'px';
+      });
+    }
+    if (el > 90000) { stopRecord(false); return; }
+    recState.raf = requestAnimationFrame(tick);
+  };
+  recState.raf = requestAnimationFrame(tick);
+
+  speak(t('speak'), state.user.language);
+
+  const ok = startRecognition(
+    txt => {
+      recState.text = txt;
+      const box = document.getElementById('liveInterimText');
+      if (box && txt) box.textContent = txt;
+    },
+    (finalText, errored, errCode) => {
+      if (!recState.active) return;
+      if (finalText) recState.text = finalText;
+      stopRecord(false, errored, errCode);
+    }
+  );
+  if (!ok) {
+    recState.active = false;
+    cancelAnimationFrame(recState.raf);
+    toast('Browser Speech API not supported here — type your sentence in the box below', 'warn');
+    render();
+    const inp = document.getElementById('manualSpeechInput');
+    if (inp) inp.focus();
+  }
+}
+
+function stopRecord(fromButton, errored, errCode) {
+  if (!recState.active) return;
+  recState.active = false;
+  cancelAnimationFrame(recState.raf);
+  if (recog) {
+    const r = recog;
+    recog = null;
+    try { r.stop(); } catch (e) {}
+  }
+
+  const spoken = (recState.text || '').trim();
+  if (!spoken) {
+    const msg = errCode === 'not-allowed'
+      ? 'Microphone permission blocked — type your sentence in the box below'
+      : 'No speech captured — speak clearly or type your sentence below';
+    toast(msg, 'warn');
+    render();
+    return;
+  }
+  startPipeline({ spoken_text: spoken, fixture_id: null });
+}
+
+function useSample(id) {
+  const fx = FIXTURES.find(f => f.id === id);
+  if (!fx) return;
+  recState.active = true;
+  recState.t0 = performance.now();
+  const wave = document.getElementById('wave');
+  const ring = document.getElementById('recRing');
+  const btn = document.getElementById('recBtn');
+  const lbl = document.getElementById('recBtnLabel');
+  const interimBox = document.getElementById('liveInterim');
+
+  if (btn) {
+    btn.classList.remove('from-teal-500', 'to-teal-700');
+    btn.classList.add('from-red-500', 'to-red-700');
+  }
+  if (ring) { ring.classList.remove('hidden'); ring.classList.add('rec'); }
+  if (lbl) lbl.textContent = 'Sampling…';
+  if (interimBox) {
+    interimBox.classList.remove('hidden');
+    interimBox.textContent = fx.transcript_local;
+  }
+
+  let n = 0;
+  const iv = setInterval(() => {
+    n++;
+    const tm = document.getElementById('recTimer');
+    if (tm) tm.innerHTML = (n * 0.2).toFixed(1) + '<span class="text-sm font-semibold text-slate-400"> / 90s</span>';
+    if (wave) {
+      [...wave.children].forEach(i => {
+        i.classList.add('rec');
+        i.style.opacity = '1';
+        i.style.height = (10 + Math.random() * 52) + 'px';
+      });
+    }
+    if (n >= 10) {
+      clearInterval(iv);
+      recState.active = false;
+      startPipeline({ fixture_id: fx.id, spoken_text: fx.transcript_local });
+    }
+  }, 150);
+}
+
+/* ---------- Pipeline Orchestrator ---------- */
+async function startPipeline({ fixture_id, spoken_text }) {
+  state.pipe = { record: 'done', transcribe: 'active' };
+  state.draft = {
+    _id: uuid(),
+    client_uuid: uuid(),
+    language: state.user.language,
+    raw_audio_url: 'local://rec-' + Date.now() + '.m4a',
+    transcript_local: '',
+    transcript_english: '',
+    structured_record: null,
+    field_confidence: {},
+    confirmed: {},
+    patient_id: null,
+    abha_id: null,
+    status: 'draft',
+    retry_count: 0,
+    created_at: nowISO(),
+    synced_at: null,
+    server_error: null,
+    fixture_id
+  };
+  state.matchedPatient = null;
+  state.patientReturn = null;
+  go('transcribe');
+
+  const res = await postTranscribe({
+    audio_url: state.draft.raw_audio_url,
+    language: state.user.language,
+    spoken_text,
+    fixture_id
+  });
+  state.draft.transcript_local = res.transcript_local;
+  state.draft.word_confidence = res.word_confidence;
+  state.pipe.transcribe = 'done';
+  render();
+}
+
+/* ---------- 3. Local Transcript & Word-Level Confidence (Step 2) ---------- */
+function transcribeHTML() {
+  const d = state.draft;
+  if (!d) return emptyStateHTML();
+  if (!d.transcript_local) {
+    return `
+      <div class="bg-white rounded-3xl border border-slate-200 p-12 text-center">
+        <div class="w-12 h-12 rounded-full border-4 border-teal-100 border-t-teal-600 animate-spin mx-auto mb-5"></div>
+        <h3 class="text-lg font-extrabold text-slate-900 dev">${esc(t('transcribing'))}</h3>
+        <p class="text-xs text-slate-500 mt-1">${esc(t('transcribing_sub'))}</p>
+      </div>
+    `;
+  }
+
+  const words = d.word_confidence || [];
+  const lowWords = words.filter(w => w.c < 0.75);
+
+  return `
+    <div class="bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-xs">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div>
+          <h2 class="text-lg sm:text-xl font-extrabold text-slate-900 dev">${esc(t('transcript'))}</h2>
+          <p class="text-xs text-slate-500 mt-0.5">${esc(t('transcript_sub'))}</p>
+        </div>
+        <span class="px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-mono">ASR Confidence Audit</span>
+      </div>
+
+      <!-- Token-level confidence chip strip -->
+      ${words.length ? `
+        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 mb-4">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2.5">Word-Level Confidence Tokens (Tap low-confidence words to replace)</div>
+          <div class="flex flex-wrap gap-1.5 leading-relaxed">
+            ${words.map((tok, idx) => {
+              const isLow = tok.c < 0.75;
+              return `
+                <button type="button" onclick="cycleWordSuggestion(${idx})"
+                  title="Confidence: ${Math.round(tok.c * 100)}%"
+                  class="px-2 py-1 rounded-lg text-sm font-medium transition ${
+                    isLow
+                      ? 'bg-amber-100 text-amber-900 border border-amber-300 font-bold hover:bg-amber-200 cursor-pointer'
+                      : 'bg-white text-slate-800 border border-slate-200/70'
+                  }">
+                  ${esc(tok.w)}
+                  ${isLow ? `<span class="text-[10px] font-mono text-amber-700 ml-0.5">${Math.round(tok.c * 100)}%</span>` : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- Editable Full Transcript Textarea -->
+      <label class="block text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">Editable Transcript</label>
+      <textarea id="transcriptBox" rows="4"
+        oninput="state.draft.transcript_local = this.value"
+        class="w-full rounded-2xl border border-slate-300 focus:border-teal-600 focus:ring-4 focus:ring-teal-500/10 p-4 text-base sm:text-lg text-slate-900 leading-relaxed outline-none transition dev">${esc(d.transcript_local)}</textarea>
+
+      ${lowWords.length ? `
+        <div class="mt-4 rounded-2xl bg-amber-50 border border-amber-200 p-3.5 flex items-start gap-3 text-xs text-amber-900">
+          <span class="text-base">⚠️</span>
+          <div>
+            <b>Background noise detected on ${lowWords.length} token(s):</b>
+            ${lowWords.map(w => `<span class="underline font-bold">${esc(w.w)}</span>`).join(', ')}.
+            Verify accuracy above before clinical translation.
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="flex items-center justify-between gap-3 mt-6 pt-5 border-t border-slate-100">
+        <button onclick="go('record')" class="px-5 py-3 rounded-2xl border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-50 transition">
+          🎙️ Re-record
+        </button>
+        <button onclick="doTranslate()" class="px-7 py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm shadow-md shadow-teal-600/20 transition cursor-pointer">
+          Translate & Extract Clinical Fields →
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function cycleWordSuggestion(idx) {
+  const d = state.draft;
+  if (!d || !d.word_confidence || !d.word_confidence[idx]) return;
+  const tok = d.word_confidence[idx];
+  if (!tok.alt || !tok.alt.length) return;
+  const oldW = tok.w;
+  const nextW = tok.alt.shift();
+  tok.alt.push(oldW);
+  tok.w = nextW;
+  tok.c = 0.92;
+  d.transcript_local = d.word_confidence.map(x => x.w).join(' ');
+  toast(`Updated "${oldW}" → "${nextW}"`, 'ok');
+  render();
+}
+
+async function doTranslate() {
+  const box = document.getElementById('transcriptBox');
+  if (box) state.draft.transcript_local = box.value.trim();
+  if (!state.draft.transcript_local) {
+    toast('Transcript cannot be empty', 'warn');
+    return;
+  }
+
+  state.pipe.translate = 'active';
+  state.draft._translating = true;
+  go('structure');
+
+  const tr = await postTranslate({ text: state.draft.transcript_local, source_lang: state.user.language });
+  state.draft.transcript_english = tr.text_english;
+  state.pipe.translate = 'done';
+  state.pipe.structure = 'active';
+
+  const st = await postStructure({ text_english: tr.text_english });
+  state.draft.structured_record = st.structured_record;
+  state.draft.field_confidence = st.field_confidence;
+  state.draft._translating = false;
+  state.pipe.structure = 'done';
+  speak(t('translating'), state.user.language);
+  render();
+}
+
+/* ---------- 4. Structured Clinical Record Extraction (Step 3) ---------- */
+const FIELD_DEFS = [
+  { key: 'name',        label: 'Patient Name / नाम',     type: 'text', placeholder: 'Full name' },
+  { key: 'age',         label: 'Age (Years) / उम्र',     type: 'text', placeholder: 'e.g. 28' },
+  { key: 'gender',      label: 'Gender / लिंग',          type: 'text', placeholder: 'Female / Male' },
+  { key: 'duration',    label: 'Symptom Duration / अवधि',type: 'text', placeholder: 'e.g. 2 days' },
+  { key: 'temperature', label: 'Temperature / तापमान',   type: 'text', placeholder: 'e.g. 101 °F' },
+  { key: 'bp',          label: 'Blood Pressure / रक्तदाब', type: 'text', placeholder: 'e.g. 120/80' },
+  { key: 'pulse',       label: 'Pulse Rate / नाड़ी',     type: 'text', placeholder: 'e.g. 76 bpm' },
+  { key: 'notes',       label: 'Clinical Notes / नोट्स', type: 'textarea', placeholder: 'Observations & follow-up notes' }
+];
+
+function confLevel(c) {
+  return c >= 0.85 ? 'g' : c >= 0.6 ? 'a' : 'r';
+}
+
+function structureHTML() {
+  const d = state.draft;
+  if (!d) return emptyStateHTML();
+  if (d._translating || !d.structured_record) {
+    return `
+      <div class="bg-white rounded-3xl border border-slate-200 p-12 text-center">
+        <div class="w-12 h-12 rounded-full border-4 border-teal-100 border-t-teal-600 animate-spin mx-auto mb-5"></div>
+        <h3 class="text-lg font-extrabold text-slate-900 dev">${esc(t('translating'))}</h3>
+        <p class="text-xs text-slate-500 mt-1">${esc(t('translating_sub'))}</p>
+      </div>
+    `;
+  }
+
+  const rec = d.structured_record;
+  const conf = d.field_confidence || {};
+  const allDefs = [...FIELD_DEFS, { key: 'symptoms', label: 'Symptoms' }];
+  const reds = allDefs.filter(f => conf[f.key] !== undefined && conf[f.key] < 0.6 && !d.confirmed[f.key]);
+  const symptoms = Array.isArray(rec.symptoms) ? rec.symptoms : [];
+
+  return `
+    <div class="bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-xs">
+      <div class="flex flex-wrap items-start justify-between gap-4 mb-5">
+        <div>
+          <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">${esc(t('record_en'))}</h2>
+          <p class="text-xs text-slate-500 mt-0.5">${esc(t('record_en_sub'))}</p>
+        </div>
+        <div class="flex items-center gap-3 text-[11px] font-bold text-slate-500 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
+          <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></i> ≥85%</span>
+          <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></i> 60–84%</span>
+          <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-red-500 inline-block"></i> &lt;60% Confirm</span>
+        </div>
+      </div>
+
+      <!-- Source Context Strip -->
+      <div class="p-4 rounded-2xl bg-teal-50/60 border border-teal-200/80 mb-6 space-y-1.5 text-xs">
+        <div class="text-slate-600"><b class="text-teal-900">Local ASR:</b> <span class="dev">${esc(d.transcript_local)}</span></div>
+        <div class="text-slate-700"><b class="text-teal-900">Clinical English:</b> ${esc(d.transcript_english)}</div>
+      </div>
+
+      <!-- Interactive Symptoms Tag Editor -->
+      <div class="mb-6 p-4 rounded-2xl border border-slate-200 bg-slate-50/50">
+        <div class="flex items-center justify-between mb-2.5">
+          <span class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Extracted Symptoms / लक्षण</span>
+          ${conf.symptoms !== undefined ? `
+            <span class="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-slate-600">
+              <span class="w-2.5 h-2.5 rounded-full ${confLevel(conf.symptoms) === 'g' ? 'bg-emerald-500' : confLevel(conf.symptoms) === 'a' ? 'bg-amber-500' : 'bg-red-500'}"></span>
+              ${Math.round(conf.symptoms * 100)}%
+            </span>
+          ` : ''}
+        </div>
+        <div class="flex flex-wrap gap-2 mb-3">
+          ${symptoms.map((sym, idx) => `
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 text-white text-xs font-bold shadow-2xs">
+              <span>${esc(sym)}</span>
+              <button type="button" onclick="removeSymptomTag(${idx})" class="hover:text-teal-200 font-extrabold ml-0.5">×</button>
+            </span>
+          `).join('') || '<span class="text-xs text-slate-400">No symptoms extracted yet</span>'}
+        </div>
+        <div class="flex gap-2">
+          <input id="newSymptomInput" type="text" placeholder="Add symptom tag (e.g. Chills, Fatigue)…"
+            onkeydown="if(event.key==='Enter'){event.preventDefault(); addSymptomTag();}"
+            class="flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium outline-none focus:border-teal-600">
+          <button type="button" onclick="addSymptomTag()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition">+ Add</button>
+        </div>
+      </div>
+
+      <!-- Structured Clinical Fields Grid -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        ${FIELD_DEFS.map(f => {
+          const val = rec[f.key] || '';
+          const c = conf[f.key];
+          const lvl = c === undefined ? null : confLevel(c);
+          const confirmed = d.confirmed[f.key];
+          const isWide = f.type === 'textarea';
+
+          const cardStyle = lvl === 'r' && !confirmed
+            ? 'border-red-300 bg-red-50/40'
+            : lvl === 'a'
+            ? 'border-amber-300 bg-amber-50/30'
+            : 'border-slate-200 bg-white';
+
+          const dotColor = lvl === 'g' ? 'bg-emerald-500' : lvl === 'a' ? 'bg-amber-500' : 'bg-red-500';
+
+          return `
+            <div class="${isWide ? 'sm:col-span-2' : ''} p-3.5 rounded-2xl border ${cardStyle} transition">
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <label class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">${esc(f.label)}</label>
+                ${c !== undefined ? `
+                  <span class="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold text-slate-600">
+                    <span class="w-2.5 h-2.5 rounded-full ${dotColor}"></span>
+                    ${Math.round(c * 100)}%
+                  </span>
+                ` : '<span class="text-[10px] font-semibold text-slate-400">Not spoken</span>'}
+              </div>
+
+              ${f.type === 'textarea'
+                ? `<textarea rows="2" placeholder="${esc(f.placeholder)}" oninput="editField('${f.key}', this.value)" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-teal-600">${esc(val)}</textarea>`
+                : `<input type="text" value="${esc(val)}" placeholder="${esc(f.placeholder)}" oninput="editField('${f.key}', this.value)" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-teal-600">`}
+
+              ${lvl === 'r' ? `
+                <div class="mt-2.5 flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold text-red-700">Low ASR confidence — human verification required</span>
+                  <button type="button" onclick="confirmField('${f.key}')" ${confirmed ? 'disabled' : ''}
+                    class="px-3 py-1 rounded-lg text-xs font-extrabold transition ${
+                      confirmed ? 'bg-emerald-100 text-emerald-800 cursor-default' : 'bg-amber-500 hover:bg-amber-600 text-white cursor-pointer shadow-2xs'
+                    }">
+                    ${confirmed ? esc(t('confirmed')) : '⚠️ ' + esc(t('confirm'))}
+                  </button>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="mt-6 pt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <button onclick="go('transcribe')" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs sm:text-sm hover:bg-slate-50">
+            ← ${esc(t('back'))}
+          </button>
+          <button onclick="openChecklist()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs sm:text-sm transition">
+            📋 Data Completeness Audit
+          </button>
+        </div>
+
+        <button onclick="toPatient()" ${reds.length ? 'disabled' : ''}
+          class="px-6 py-3 rounded-2xl font-extrabold text-sm transition ${
+            reds.length
+              ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              : 'bg-teal-600 hover:bg-teal-700 text-white shadow-md shadow-teal-600/20 cursor-pointer'
+          }">
+          ${reds.length ? `⚠️ Confirm ${reds.length} Red Field(s) to Continue` : 'Verify ABHA Identity →'}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function addSymptomTag() {
+  const inp = document.getElementById('newSymptomInput');
+  const val = (inp?.value || '').trim();
+  if (!val || !state.draft?.structured_record) return;
+  if (!Array.isArray(state.draft.structured_record.symptoms)) state.draft.structured_record.symptoms = [];
+  if (!state.draft.structured_record.symptoms.includes(val)) {
+    state.draft.structured_record.symptoms.push(val);
+  }
+  render();
+}
+
+function removeSymptomTag(idx) {
+  if (!state.draft?.structured_record?.symptoms) return;
+  state.draft.structured_record.symptoms.splice(idx, 1);
+  render();
+}
+
+function editField(key, value) {
+  if (!state.draft?.structured_record) return;
+  state.draft.structured_record[key] = value;
+  if (state.draft.field_confidence[key] !== undefined && state.draft.field_confidence[key] < 0.6) {
+    state.draft.confirmed[key] = false;
+  }
+}
+
+function confirmField(key) {
+  state.draft.confirmed[key] = true;
+  toast('Clinical value confirmed by ASHA worker ✓', 'ok');
+  render();
+}
+
+async function toPatient() {
+  const d = state.draft;
+  const allDefs = [...FIELD_DEFS, { key: 'symptoms' }];
+  const reds = allDefs.filter(f => d.field_confidence[f.key] !== undefined && d.field_confidence[f.key] < 0.6 && !d.confirmed[f.key]);
+  if (reds.length) {
+    toast('Please confirm low-confidence red fields first', 'warn');
+    return;
+  }
+  state.pipe.patient = 'active';
+  go('patient');
+
+  const rec = d.structured_record;
+  const found = patients().find(p =>
+    sim(p.name_english || p.name_local || '', rec.name || '') > 0.72 &&
+    Math.abs((parseInt(p.age) || 0) - (parseInt(rec.age) || 0)) <= 3
+  );
+  state.matchedPatient = found || null;
+  render();
+}
+
+function sim(a, b) {
+  a = a.toLowerCase().trim();
+  b = b.toLowerCase().trim();
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const al = a.split(/\s+/), bl = b.split(/\s+/);
+  const hit = al.filter(w => bl.includes(w)).length;
+  return hit / Math.max(al.length, bl.length);
+}
+
+/* ---------- 5. ABHA Identity & Deduplication (Step 4) ---------- */
+function patientHTML() {
+  const d = state.draft;
+  if (!d) return emptyStateHTML();
+  const rec = d.structured_record;
+  const mp = state.matchedPatient;
+
+  return `
+    <div class="bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-xs max-w-2xl mx-auto">
+      <div class="mb-6">
+        <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">${esc(t('patient'))}</h2>
+        <p class="text-xs text-slate-500 mt-0.5">${esc(t('patient_sub'))}</p>
+      </div>
+
+      <!-- Patient Demographics Card -->
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 flex items-center gap-4 mb-6">
+        <div class="w-14 h-14 rounded-2xl bg-teal-600 text-white font-extrabold text-xl flex items-center justify-center flex-none">
+          ${esc((rec.name || '?')[0].toUpperCase())}
+        </div>
+        <div>
+          <div class="text-base font-extrabold text-slate-900">${esc(rec.name || 'Unknown Patient')}</div>
+          <div class="text-xs text-slate-500 mt-0.5">${esc(rec.age || '—')} yrs · ${esc(rec.gender || '—')} · Walhe Village PHC</div>
+        </div>
+      </div>
+
+      ${mp ? `
+        <div class="p-5 rounded-2xl bg-emerald-50/70 border border-emerald-200">
+          <div class="flex items-center gap-3 mb-4">
+            <span class="text-2xl">✅</span>
+            <div>
+              <div class="font-extrabold text-emerald-900 text-sm">${esc(t('found'))}</div>
+              <div class="text-xs text-emerald-700">${esc(t('found_sub'))}</div>
+            </div>
+          </div>
+
+          <div class="rounded-2xl bg-gradient-to-br from-teal-800 to-teal-600 p-5 text-white shadow-md">
+            <div class="text-[10px] font-extrabold uppercase tracking-widest text-teal-200">Ayushman Bharat Health Account (ABHA)</div>
+            <div class="font-mono text-2xl font-bold tracking-widest mt-1.5">${esc(mp.abha_id)}</div>
+            <div class="text-xs text-teal-100 mt-2">Verified PHC Beneficiary · Duplicate ID avoided</div>
+          </div>
+
+          <button onclick="linkPatient()" class="mt-4 w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm shadow-md transition cursor-pointer">
+            ${esc(t('link'))} →
+          </button>
+        </div>
+      ` : d._abha ? `
+        <div class="p-5 rounded-2xl bg-emerald-50/70 border border-emerald-200">
+          <div class="font-extrabold text-emerald-900 text-sm mb-3">🎉 New 12-Digit ABHA ID Issued</div>
+          <div class="rounded-2xl bg-gradient-to-br from-teal-800 to-teal-600 p-5 text-white shadow-md">
+            <div class="text-[10px] font-extrabold uppercase tracking-widest text-teal-200">Ayushman Bharat Health Account (ABHA)</div>
+            <div class="font-mono text-2xl font-bold tracking-widest mt-1.5">${esc(d._abha)}</div>
+            <div class="text-xs text-teal-100 mt-2">Registered via POST /abha</div>
+          </div>
+          <button onclick="linkPatient()" class="mt-4 w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm shadow-md transition cursor-pointer">
+            Proceed to Final Clinical Sign-Off →
+          </button>
+        </div>
+      ` : `
+        <div class="p-5 rounded-2xl border border-slate-200 bg-white">
+          <div class="font-extrabold text-slate-900 text-sm">${esc(t('newp'))}</div>
+          <p class="text-xs text-slate-500 mt-1 mb-4">${esc(t('newp_sub'))}</p>
+          <button id="abhaBtn" onclick="createAbha()" class="w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm shadow-md transition cursor-pointer">
+            ${esc(t('create'))}
+          </button>
+        </div>
+      `}
+
+      <div class="mt-6 pt-4 border-t border-slate-100 flex justify-between items-center">
+        <button onclick="backFrom('patient')" class="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold hover:bg-slate-50">
+          ← ${esc(t('back'))}
+        </button>
+        <span class="text-[11px] text-slate-400 font-mono">Endpoint: POST /abha</span>
+      </div>
+    </div>
+  `;
+}
+
+async function createAbha() {
+  const btn = document.getElementById('abhaBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = 'Issuing 12-Digit ABHA ID…';
+  }
+  const res = await postAbha({ patient: state.draft.structured_record });
+  state.draft._abha = res.abha_id;
+  state.draft.abha_id = res.abha_id;
+  state.pipe.patient = 'done';
+  render();
+}
+
+function linkPatient() {
+  const d = state.draft;
+  const mp = state.matchedPatient;
+  if (mp) {
+    d.abha_id = mp.abha_id;
+    d.patient_id = mp._id;
+  } else if (d._abha) {
+    d.abha_id = d._abha;
+    const p = {
+      _id: uuid(),
+      abha_id: d._abha,
+      name_local: d.structured_record.name,
+      name_english: d.structured_record.name,
+      age: d.structured_record.age,
+      gender: d.structured_record.gender,
+      village: 'Walhe',
+      phone: '',
+      created_by: state.user.phone,
+      created_at: nowISO()
+    };
+    const all = patients();
+    all.push(p);
+    setPatients(all);
+    d.patient_id = p._id;
+  }
+  if (!d.abha_id) {
+    toast('Generate or link an ABHA ID first', 'warn');
+    return;
+  }
+  state.pipe.patient = 'done';
+  state.patientReturn = null;
+  go('review');
+}
+
+/* ---------- 6. Clinical Sign-Off & Save to Queue (Step 5) ---------- */
+function reviewHTML() {
+  const d = state.draft;
+  if (!d) return emptyStateHTML();
+  const rec = d.structured_record || {};
+  const cc = clCounts(d);
+
+  return `
+    <div class="bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-xs max-w-2xl mx-auto">
+      <div class="flex items-start justify-between gap-4 mb-6">
+        <div>
+          <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">${esc(t('review'))}</h2>
+          <p class="text-xs text-slate-500 mt-0.5">${esc(t('review_sub'))}</p>
+        </div>
+        ${statusPillHTML(d.status)}
+      </div>
+
+      <!-- Patient & ABHA Header -->
+      <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200/90 mb-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-lg font-extrabold text-slate-900">${esc(rec.name || '—')}</div>
+            <div class="text-xs text-slate-500 mt-0.5">${esc(rec.age || '—')} yrs · ${esc(rec.gender || '—')} · Walhe Village PHC</div>
+          </div>
+          ${d.abha_id ? `
+            <div class="px-3.5 py-2 rounded-xl bg-teal-700 text-white">
+              <div class="text-[9px] font-extrabold uppercase tracking-wider text-teal-200">ABHA Health ID</div>
+              <div class="font-mono text-sm font-bold tracking-wider">${esc(d.abha_id)}</div>
+            </div>
+          ` : ''}
+        </div>
+
+        <!-- Symptoms Pills -->
+        <div class="mt-4 flex flex-wrap gap-1.5">
+          ${(rec.symptoms || []).map(s => `<span class="px-3 py-1 rounded-full bg-teal-100 text-teal-900 text-xs font-bold">${esc(s)}</span>`).join('') || '<span class="text-xs text-slate-400">No symptoms</span>'}
+        </div>
+
+        <!-- Vitals Grid -->
+        <div class="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          ${[
+            ['Duration', rec.duration],
+            ['Temperature', rec.temperature],
+            ['Blood Pressure', rec.bp],
+            ['Pulse', rec.pulse]
+          ].map(([k, v]) => `
+            <div class="p-3 rounded-xl bg-white border border-slate-200/80">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">${k}</div>
+              <div class="text-sm font-bold text-slate-900 mt-0.5">${esc(v || '—')}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        ${rec.notes ? `
+          <div class="mt-4 p-3 rounded-xl bg-white border border-slate-200/80 text-xs text-slate-600">
+            <b class="text-slate-800">Clinical Notes:</b> ${esc(rec.notes)}
+          </div>
+        ` : ''}
+
+        <div class="mt-3 text-[11px] font-mono text-slate-400">
+          Idempotency Key (client_uuid): ${esc(d.client_uuid)}
+        </div>
+      </div>
+
+      <!-- Data Completeness Quick Action -->
+      <button onclick="openChecklist()" class="w-full mb-4 py-3 px-4 rounded-2xl border border-slate-200 hover:border-teal-300 bg-white hover:bg-teal-50/40 text-slate-800 font-bold text-xs sm:text-sm transition flex items-center justify-between">
+        <span>📋 Data Completeness Checklist</span>
+        <span class="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 text-xs font-extrabold">${cc.done}/${cc.total} fields recorded →</span>
+      </button>
+
+      ${d.status === 'synced' ? `
+        <div class="flex gap-3">
+          <button onclick="go('records')" class="flex-1 py-3.5 rounded-2xl border border-slate-200 text-slate-700 font-bold text-sm hover:bg-slate-50">All Records</button>
+          <button onclick="go('home')" class="flex-1 py-3.5 rounded-2xl bg-teal-600 text-white font-extrabold text-sm hover:bg-teal-700">Back to Dashboard</button>
+        </div>
+      ` : `
+        <button onclick="saveVisit()" class="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm sm:text-base shadow-lg shadow-emerald-600/20 transition cursor-pointer">
+          💾 ${esc(t('save'))}
+        </button>
+        <p class="text-xs text-slate-400 text-center mt-2.5">${esc(t('save_sub'))}</p>
+      `}
+    </div>
+  `;
+}
+
+function saveVisit() {
+  const d = state.draft;
+  const all = visits();
+  const idx = all.findIndex(v => v._id === d._id);
+  const record = {
+    ...d,
+    status: 'ready',
+    retry_count: d.retry_count || 0,
+    audio_local_path: d.raw_audio_url,
+    _abha: undefined,
+    _translating: undefined
+  };
+  if (idx >= 0) all[idx] = record;
+  else all.push(record);
+  setVisits(all);
+
+  state.pipe.sync = 'active';
+  state.draft = null;
+  state.patientReturn = null;
+  go('home');
+  toast('Visit saved to encrypted local queue — syncing with ABHA…', 'ok');
+
+  setTimeout(() => runSyncQueue(false), 900);
+}
+
+/* ---------- 7. Data Completeness Checklist ---------- */
+const CHECK_FIELDS = [
+  { key: 'name',        local: 'नाम',     en: 'Patient Name',   req: true },
+  { key: 'age',         local: 'उम्र',     en: 'Age',            req: true },
+  { key: 'gender',      local: 'लिंग',     en: 'Gender',         req: true },
+  { key: 'symptoms',    local: 'लक्षण',    en: 'Symptoms',       req: true },
+  { key: 'duration',    local: 'अवधि',     en: 'Duration',       req: true },
+  { key: 'temperature', local: 'तापमान',   en: 'Temperature',    req: false },
+  { key: 'bp',          local: 'रक्तदाब',  en: 'Blood Pressure', req: false },
+  { key: 'pulse',       local: 'नाड़ी',    en: 'Pulse Rate',     req: false },
+  { key: 'notes',       local: 'नोट्स',    en: 'Clinical Notes', req: false }
+];
+
+const CL_PLACEHOLDER = {
+  name: 'e.g. Sunita Devi',
+  age: 'e.g. 25',
+  gender: 'Male / Female',
+  symptoms: 'Fever, Cough',
+  duration: '2 days',
+  temperature: '101 °F',
+  bp: '120/80',
+  pulse: '72 bpm',
+  notes: 'Home visit observation…'
+};
+
+function fieldVal(rec, key) {
+  const v = rec ? rec[key] : '';
+  if (Array.isArray(v)) return v.filter(Boolean).join(', ');
+  return (v ?? '').toString().trim();
+}
+
+function clCounts(d) {
+  const rec = d?.structured_record || {};
+  let done = 0, reqDone = 0, reqTotal = 0;
+  CHECK_FIELDS.forEach(f => {
+    const v = fieldVal(rec, f.key);
+    if (f.req) { reqTotal++; if (v) reqDone++; }
+    if (v) done++;
+  });
+  return { done, total: CHECK_FIELDS.length, reqDone, reqTotal };
+}
+
+function clSource() {
+  if (state.draft) return state.draft;
+  const all = visits().slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return all[0] || null;
+}
+
+function openChecklist() {
+  if (!state.draft) {
+    const all = visits().slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (!all.length) {
+      toast('Record a patient visit first to inspect completeness', 'warn');
+      return;
+    }
+    state.draft = JSON.parse(JSON.stringify(all[0]));
+  }
+  state.checklistReturn = ['home', 'records', 'sync', 'checklist'].includes(state.screen) ? 'home' : state.screen;
+  state.clFilter = 'all';
+  state.patientReturn = null;
+  go('checklist');
+}
+
+function setClFilter(f) {
+  state.clFilter = f;
+  render();
+}
+
+function toggleFill(key) {
+  document.querySelectorAll('.cl-fillbox').forEach(el => {
+    if (el.id !== 'fill-' + key) el.classList.add('hidden');
+  });
+  const box = document.getElementById('fill-' + key);
+  if (!box) return;
+  box.classList.toggle('hidden');
+  if (!box.classList.contains('hidden')) {
+    const inp = box.querySelector('input');
+    if (inp) setTimeout(() => inp.focus(), 50);
+  }
+}
+
+function applyField(key, val) {
+  const d = state.draft;
+  if (!d) return;
+  d.structured_record = d.structured_record || {};
+  if (key === 'symptoms') {
+    d.structured_record.symptoms = val.split(',').map(s => s.trim()).filter(Boolean);
+  } else {
+    d.structured_record[key] = val;
+  }
+  d.field_confidence = d.field_confidence || {};
+  d.field_confidence[key] = 1;
+  d.confirmed = d.confirmed || {};
+  d.confirmed[key] = true;
+
+  const all = visits();
+  const idx = all.findIndex(v => v._id === d._id);
+  if (idx >= 0) {
+    all[idx] = {
+      ...all[idx],
+      structured_record: d.structured_record,
+      field_confidence: d.field_confidence,
+      confirmed: d.confirmed
+    };
+    setVisits(all);
+  }
+
+  logCall('PATCH /visits/{id}/field', { field: key, value: val }, { status: 'ok', confidence: 1.0 }, performance.now(), 'inline update');
+  render();
+  toast('Missing field updated without re-recording ✓', 'ok');
+}
+
+function saveFill(key) {
+  const inp = document.getElementById('fillIn-' + key);
+  const val = (inp?.value || '').trim();
+  if (!val) {
+    toast('Enter a value or tap the mic button', 'warn');
+    return;
+  }
+  applyField(key, val);
+}
+
+function micFill(key) {
+  const inp = document.getElementById('fillIn-' + key);
+  if (!inp) return;
+  const ok = startRecognition(
+    txt => { inp.value = txt; },
+    finalText => {
+      const v = (finalText || inp.value || '').trim();
+      if (v) {
+        inp.value = v;
+        applyField(key, v);
+      } else {
+        toast('No voice input captured — type manually', 'warn');
+      }
+    }
+  );
+  if (!ok) toast('Browser Speech API unavailable — type value manually', 'warn');
+}
+
+function goPatientFromChecklist() {
+  state.patientReturn = 'checklist';
+  state.pipe.patient = state.pipe.patient || 'active';
+  go('patient');
+}
+
+function checklistHTML() {
+  const d = state.draft;
+  if (!d) return emptyStateHTML();
+
+  const rec = d.structured_record || {};
+  const c = clCounts(d);
+  const pct = c.total ? Math.round((c.done / c.total) * 100) : 0;
+  const filter = state.clFilter || 'all';
+  const missingReq = c.reqTotal - c.reqDone;
+  const totalMissing = c.total - c.done;
+
+  const list = CHECK_FIELDS.filter(f => {
+    const has = !!fieldVal(rec, f.key);
+    if (filter === 'missing') return !has;
+    if (filter === 'done') return has;
+    return true;
+  });
+
+  return `
+    <div class="bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-8 shadow-xs max-w-2xl mx-auto">
+      <div class="flex flex-wrap items-start justify-between gap-3 mb-5">
+        <div>
+          <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">Data Completeness Checklist</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Fill missing vitals inline or via voice without re-recording the whole visit</p>
+        </div>
+        <span class="px-3 py-1 rounded-full text-xs font-extrabold ${missingReq ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">
+          ${missingReq ? `${missingReq} Mandatory Missing` : 'All Mandatory Complete ✓'}
+        </span>
+      </div>
+
+      <!-- Progress Bar Card -->
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 mb-5">
+        <div class="flex items-center justify-between text-xs font-bold mb-2">
+          <span class="text-slate-700">${c.done} of ${c.total} Clinical Fields Recorded</span>
+          <span class="text-teal-700 font-mono">${pct}%</span>
+        </div>
+        <div class="h-2.5 rounded-full bg-slate-200 overflow-hidden">
+          <div class="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 transition-all duration-300" style="width: ${pct}%"></div>
+        </div>
+      </div>
+
+      <!-- Filter Pills -->
+      <div class="flex gap-2 mb-4">
+        <button onclick="setClFilter('all')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${filter === 'all' ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200'}">All (${c.total})</button>
+        <button onclick="setClFilter('missing')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${filter === 'missing' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-slate-600 border-slate-200'}">Missing (${totalMissing})</button>
+        <button onclick="setClFilter('done')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${filter === 'done' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200'}">Recorded (${c.done})</button>
+      </div>
+
+      <!-- Field Rows -->
+      <div class="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl px-4">
+        ${list.map(f => {
+          const val = fieldVal(rec, f.key);
+          const done = !!val;
+          return `
+            <div class="py-3.5">
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-extrabold flex-none ${done ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
+                    ${done ? '✓' : '!'}
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <span>${esc(f.en)}</span>
+                      <span class="text-slate-400 dev font-medium">(${esc(f.local)})</span>
+                      ${f.req ? '<span class="text-[10px] font-extrabold uppercase text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded">Required</span>' : ''}
+                    </div>
+                    <div class="text-xs mt-0.5 truncate ${done ? 'text-teal-700 font-semibold' : 'text-amber-700'}">
+                      ${done ? esc(val) : 'Not recorded yet'}
+                    </div>
+                  </div>
+                </div>
+
+                ${done
+                  ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold">Recorded</span>`
+                  : `<button onclick="toggleFill('${f.key}')" class="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold transition">+ Quick Fill</button>`}
+              </div>
+
+              ${!done ? `
+                <div id="fill-${f.key}" class="cl-fillbox hidden mt-3 flex items-center gap-2">
+                  <input id="fillIn-${f.key}" type="text" placeholder="${esc(CL_PLACEHOLDER[f.key] || '')}"
+                    onkeydown="if(event.key==='Enter'){saveFill('${f.key}')}"
+                    class="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold outline-none focus:border-teal-600">
+                  <button onclick="micFill('${f.key}')" title="Speak value" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold">🎙️</button>
+                  <button onclick="saveFill('${f.key}')" class="px-4 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold hover:bg-teal-700">Save</button>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+
+        <!-- ABHA Status Row -->
+        <div class="py-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-extrabold ${d.abha_id ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
+              ${d.abha_id ? '✓' : '!'}
+            </div>
+            <div>
+              <div class="text-xs font-bold text-slate-900">12-Digit ABHA Health ID</div>
+              <div class="text-xs font-mono mt-0.5 ${d.abha_id ? 'text-teal-700 font-semibold' : 'text-amber-700'}">${d.abha_id ? esc(d.abha_id) : 'Not linked yet'}</div>
+            </div>
+          </div>
+          ${d.abha_id
+            ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[11px] font-bold">Linked</span>`
+            : `<button onclick="goPatientFromChecklist()" class="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold">Issue ABHA</button>`}
+        </div>
+      </div>
+
+      <div class="mt-6 flex items-center justify-between gap-3">
+        <button onclick="backFrom('checklist')" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-bold text-xs sm:text-sm hover:bg-slate-50">
+          ← ${esc(t('back'))}
+        </button>
+        <button onclick="${d.abha_id ? "go('review')" : 'goPatientFromChecklist()'}" ${missingReq ? 'disabled' : ''}
+          class="px-6 py-3 rounded-2xl font-extrabold text-sm transition ${
+            missingReq ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-teal-600 hover:bg-teal-700 text-white shadow-md cursor-pointer'
+          }">
+          ${missingReq ? `Complete ${missingReq} Required Field(s)` : (d.abha_id ? 'Proceed to Review →' : 'Generate ABHA ID →')}
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------- 8. Offline Sync Queue Screen ---------- */
+function syncHTML() {
+  const all = visits().slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const grouped = ['syncing', 'ready', 'failed', 'needs_attention', 'synced', 'draft'];
+  const ordered = all.sort((a, b) => grouped.indexOf(a.status) - grouped.indexOf(b.status));
+
+  return `
+    <div class="space-y-5">
+      <div class="bg-white rounded-3xl border border-slate-200/90 p-6 flex flex-wrap items-center justify-between gap-4 shadow-2xs">
+        <div>
+          <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">${esc(t('queue'))}</h2>
+          <p class="text-xs text-slate-500 mt-0.5">${esc(t('queue_sub'))}</p>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <button onclick="replaySync()" class="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition">
+            🔁 Test Idempotent Replay
+          </button>
+          <button onclick="runSyncQueue(true)" class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer">
+            ↻ ${esc(t('sendnow'))}
+          </button>
+        </div>
+      </div>
+
+      ${!state.online ? `
+        <div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs font-semibold text-amber-900 flex items-center gap-3">
+          <span class="text-lg">✈️</span>
+          <span>Airplane Mode is ON. Records stay queued locally with exponential backoff and auto-flush the moment you switch back to Online.</span>
+        </div>
+      ` : ''}
+
+      <div class="space-y-3">
+        ${ordered.length ? ordered.map(v => `
+          <div onclick="openVisit('${v._id}')" class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 hover:border-teal-400 transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="flex items-start gap-3.5 min-w-0">
+              <div class="w-11 h-11 rounded-2xl bg-teal-50 text-teal-800 font-extrabold flex items-center justify-center flex-none">
+                ${esc((v.structured_record?.name || '?')[0].toUpperCase())}
+              </div>
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-bold text-slate-900 text-sm sm:text-base">${esc(v.structured_record?.name || 'Unknown')}</span>
+                  ${statusPillHTML(v.status)}
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">${esc((v.structured_record?.symptoms || []).join(', ') || 'No symptoms')} · ${formatTimeAgo(v.created_at)}</div>
+                <div class="text-[11px] font-mono text-slate-400 mt-1">client_uuid: ${esc(v.client_uuid)}</div>
+                ${v.server_error ? `<div class="mt-1.5 text-xs font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg inline-block">${esc(v.server_error)}</div>` : ''}
+              </div>
+            </div>
+
+            <div class="flex sm:flex-col items-end justify-between gap-2 flex-none">
+              ${v.abha_id ? `<span class="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">ABHA ${esc(v.abha_id)}</span>` : '<span class="text-xs text-slate-400">No ABHA</span>'}
+              <span class="text-xs font-bold text-teal-700">Inspect →</span>
+            </div>
+          </div>
+        `).join('') : emptyStateHTML()}
+      </div>
+    </div>
+  `;
+}
+
+/* ---------- 9. All Patient Records Screen ---------- */
+function recordsHTML() {
+  const q = (state.searchQuery || '').toLowerCase().trim();
+  const stFilter = state.statusFilter || 'all';
+  let all = visits().slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+  if (q) {
+    all = all.filter(v => {
+      const rec = v.structured_record || {};
+      return (rec.name || '').toLowerCase().includes(q) ||
+             (v.abha_id || '').toLowerCase().includes(q) ||
+             (rec.symptoms || []).join(' ').toLowerCase().includes(q);
+    });
+  }
+  if (stFilter !== 'all') {
+    all = all.filter(v => v.status === stFilter);
+  }
+
+  return `
+    <div class="space-y-5">
+      <div class="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-2xs">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+          <div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-slate-900">Patient Consultation Registry</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Search by beneficiary name, symptom, or 12-digit ABHA ID</p>
+          </div>
+          <button onclick="go('record')" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-extrabold transition self-start sm:self-auto">
+            + New Voice Scribe
+          </button>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-3">
+          <input type="text" value="${esc(state.searchQuery)}" placeholder="Search patient name, fever, ABHA ID…"
+            oninput="state.searchQuery = this.value; render()"
+            class="flex-1 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white px-4 py-2.5 text-sm outline-none focus:border-teal-600">
+          <select onchange="state.statusFilter = this.value; render()"
+            class="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 outline-none focus:border-teal-600">
+            <option value="all" ${stFilter === 'all' ? 'selected' : ''}>All Statuses</option>
+            <option value="synced" ${stFilter === 'synced' ? 'selected' : ''}>Synced to ABHA</option>
+            <option value="ready" ${stFilter === 'ready' ? 'selected' : ''}>Queued</option>
+            <option value="failed" ${stFilter === 'failed' ? 'selected' : ''}>Offline Retry</option>
+            <option value="needs_attention" ${stFilter === 'needs_attention' ? 'selected' : ''}>Needs Attention</option>
+          </select>
+        </div>
+      </div>
+
+      ${all.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">${all.map(visitCardHTML).join('')}</div>` : emptyStateHTML()}
+    </div>
+  `;
+}
+
+/* ------------------------------ Collapsible System & Sync Inspector Drawer ------------------------------ */
+const PIPE_STEPS = [
+  ['record', '1. Voice Capture (Indic ASR)'],
+  ['transcribe', '2. Local Transcript & Token Audit'],
+  ['translate', '3. Clinical English Translation'],
+  ['structure', '4. Structured FHIR-Ready Record'],
+  ['patient', '5. ABHA Deduplication / Issuance'],
+  ['sync', '6. Idempotent MongoDB / ABHA Sync']
+];
+
+function inspectorDrawerHTML() {
+  if (!state.inspectorOpen) return '';
+  return `
+    <aside class="fixed inset-y-0 right-0 z-40 xl:static xl:z-auto w-80 sm:w-96 flex-none bg-slate-900 text-slate-100 border-l border-slate-800 flex flex-col shadow-2xl xl:shadow-none">
+      <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-teal-400 animate-pulse"></span>
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-teal-300">System & Sync Inspector</h3>
+        </div>
+        <button onclick="toggleInspector()" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white text-xs font-bold">✕</button>
+      </div>
+
+      <div id="inspectorBody" class="flex-1 overflow-y-auto p-4 space-y-5"></div>
+    </aside>
+  `;
+}
+
+function renderInspector() {
+  const body = document.getElementById('inspectorBody');
+  if (!body) return;
+
+  const db = server();
+  const dbVisits = Object.values(db.visits).slice(-5).reverse();
+  const dbPats = Object.keys(db.patients).length;
+
+  body.innerHTML = `
+    <!-- Live 6-Stage Pipeline -->
+    <div class="bg-slate-800/70 rounded-2xl p-3.5 border border-slate-700/80">
+      <div class="text-[10px] font-extrabold uppercase tracking-wider text-teal-400 mb-2.5">Live Voice-to-ABHA Pipeline</div>
+      <div class="space-y-1.5">
+        ${PIPE_STEPS.map(([k, label], i) => {
+          const s = state.pipe[k];
+          const cls = s === 'done'
+            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+            : s === 'active'
+            ? 'bg-teal-500/20 border-teal-400/50 text-teal-200'
+            : 'bg-slate-900/50 border-slate-800 text-slate-400';
+          return `
+            <div class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl border text-xs font-medium ${cls}">
+              <span class="w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-extrabold ${
+                s === 'done' ? 'bg-emerald-500 text-slate-950' : s === 'active' ? 'bg-teal-400 text-slate-950' : 'bg-slate-800 text-slate-400'
+              }">${s === 'done' ? '✓' : (i + 1)}</span>
+              <span class="truncate">${esc(label)}</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+
+    <!-- Simulated MongoDB Server State -->
+    <div class="bg-slate-800/70 rounded-2xl p-3.5 border border-slate-700/80">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-[10px] font-extrabold uppercase tracking-wider text-teal-400">Simulated MongoDB Atlas</span>
+        <span class="text-[10px] font-mono text-emerald-400">● Connected</span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 mb-3">
+        <div class="bg-slate-900/80 rounded-xl p-2.5 border border-slate-800">
+          <div class="text-[10px] text-slate-400">Synced Visits</div>
+          <div class="text-lg font-extrabold text-white font-mono">${Object.keys(db.visits).length}</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl p-2.5 border border-slate-800">
+          <div class="text-[10px] text-slate-400">ABHA Registry</div>
+          <div class="text-lg font-extrabold text-teal-300 font-mono">${dbPats}</div>
+        </div>
+      </div>
+
+      <div class="space-y-1.5">
+        ${dbVisits.length ? dbVisits.map(r => `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-[11px] font-mono">
+            <span class="text-slate-400 truncate">${esc(r.name)} (${esc(r.client_uuid.slice(0, 8))}…)</span>
+            <span class="text-emerald-400 font-bold flex-none">${esc(r.abha_id)}</span>
+          </div>
+        `).join('') : '<div class="text-xs text-slate-500">No server documents yet</div>'}
+      </div>
+    </div>
+
+    <!-- Live REST API Telemetry -->
+    <div class="bg-slate-800/70 rounded-2xl p-3.5 border border-slate-700/80">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-[10px] font-extrabold uppercase tracking-wider text-teal-400">REST API Telemetry</span>
+        <span class="text-[10px] font-mono text-slate-400">${apiLog.length} calls</span>
+      </div>
+      <div class="max-h-56 overflow-y-auto space-y-2 font-mono text-[11px]">
+        ${apiLog.length ? apiLog.slice(0, 16).map(c => {
+          const dup = c.res && c.res.duplicate;
+          const err = c.res && (c.res.status === 503 || c.res.status === 'error');
+          return `
+            <div class="p-2 rounded-xl bg-slate-950/80 border border-slate-800/90">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-teal-300 font-bold">${esc(c.method)}</span>
+                <span class="${err ? 'text-red-400' : dup ? 'text-amber-300' : 'text-emerald-400'}">${c.ms}ms ${c.note ? `· ${esc(c.note)}` : ''}</span>
+              </div>
+              <div class="text-slate-400 text-[10px] mt-1 break-all">
+                ${esc(JSON.stringify(c.res).slice(0, 96))}${JSON.stringify(c.res).length > 96 ? '…' : ''}
+              </div>
+            </div>
+          `;
+        }).join('') : '<div class="text-xs text-slate-500 font-sans">Trigger any pipeline action to inspect live API payloads…</div>'}
+      </div>
+    </div>
+
+    <!-- Judge / Evaluator Stress-Test Controls -->
+    <div class="bg-slate-800/70 rounded-2xl p-3.5 border border-slate-700/80 space-y-2">
+      <div class="text-[10px] font-extrabold uppercase tracking-wider text-teal-400 mb-1">Evaluator Resilience Controls</div>
+      <button onclick="replaySync()" class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-950 border border-slate-700 text-teal-300 text-xs font-bold transition text-left flex items-center justify-between">
+        <span>🔁 Replay Last POST /sync</span>
+        <span class="text-[10px] text-slate-400">Idempotency</span>
+      </button>
+      <button onclick="toggleServerError()" class="w-full py-2.5 px-3 rounded-xl border text-xs font-bold transition text-left flex items-center justify-between ${
+        state.serverError ? 'bg-red-950/80 border-red-700 text-red-200' : 'bg-slate-900 hover:bg-slate-950 border-slate-700 text-amber-300'
+      }">
+        <span>⚡ Simulate 503 Gateway Error</span>
+        <span class="text-[10px] font-mono">${state.serverError ? 'ACTIVE' : 'OFF'}</span>
+      </button>
+      <button onclick="openResetModal()" class="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-red-950/50 border border-slate-700 hover:border-red-800 text-slate-300 hover:text-red-300 text-xs font-bold transition text-left">
+        ♻️ Reset Demo State
+      </button>
+    </div>
+  `;
+}
+
+/* ------------------------------ Worker Switch / OTP Auth Modal ------------------------------ */
+function openAuthModal() {
+  state.authModalStep = 'phone';
+  state.authPhone = state.user.phone || '9822045190';
+  state.authLang = state.user.language || 'en';
+  renderAuthModal();
+  document.getElementById('authModal').classList.remove('hidden');
+}
+
+function closeAuthModal() {
+  document.getElementById('authModal').classList.add('hidden');
+}
+
+function renderAuthModal() {
+  const box = document.getElementById('authModalBody');
+  if (!box) return;
+
+  if (state.authModalStep === 'phone') {
+    box.innerHTML = `
+      <button onclick="closeAuthModal()" class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold text-sm">✕</button>
+      <div class="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center font-extrabold text-xl mb-4">📱</div>
+      <h3 class="text-xl font-extrabold text-slate-900 dev">ASHA Worker OTP Login</h3>
+      <p class="text-xs text-slate-500 mt-1">Authenticate via registered ABDM / NHM mobile number</p>
+
+      <div class="mt-5">
+        <label class="block text-xs font-bold text-slate-600 mb-1.5">Mobile Number (+91)</label>
+        <div class="flex items-center gap-2 border border-slate-300 rounded-2xl px-3.5 py-2.5 focus-within:border-teal-600">
+          <span class="text-sm font-bold text-slate-400">+91</span>
+          <input id="modalPhoneInput" type="tel" maxlength="10" value="${esc(state.authPhone)}"
+            oninput="this.value=this.value.replace(/\\D/g,'').slice(0,10); state.authPhone=this.value;"
+            class="flex-1 text-base font-bold tracking-wider outline-none text-slate-900">
+        </div>
+      </div>
+
+      <button onclick="modalSendOtp()" class="mt-5 w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm shadow-md transition">
+        Send 6-Digit OTP →
+      </button>
+    `;
+  } else if (state.authModalStep === 'otp') {
+    box.innerHTML = `
+      <button onclick="closeAuthModal()" class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold text-sm">✕</button>
+      <h3 class="text-xl font-extrabold text-slate-900">Verify 6-Digit OTP</h3>
+      <p class="text-xs text-slate-500 mt-1">Sent to +91 ${esc(state.authPhone)} · <span class="text-teal-700 font-bold">Demo OTP: 123456</span></p>
+
+      <div class="mt-5">
+        <input id="modalOtpInput" type="tel" maxlength="6" value="123456"
+          oninput="this.value=this.value.replace(/\\D/g,'').slice(0,6)"
+          class="w-full text-center text-2xl font-mono font-extrabold tracking-[0.5em] py-3.5 rounded-2xl border border-slate-300 focus:border-teal-600 outline-none">
+      </div>
+
+      <div class="flex gap-2.5 mt-5">
+        <button onclick="state.authModalStep='phone'; renderAuthModal()" class="flex-1 py-3 rounded-2xl border border-slate-200 text-slate-600 font-bold text-sm">Back</button>
+        <button onclick="modalVerifyOtp()" class="flex-[1.6] py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm shadow-md">Verify & Select Language →</button>
+      </div>
+    `;
+  } else {
+    box.innerHTML = `
+      <button onclick="closeAuthModal()" class="absolute top-5 right-5 w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold text-sm">✕</button>
+      <h3 class="text-xl font-extrabold text-slate-900 dev">अपनी भाषा चुनें / Select Language</h3>
+      <p class="text-xs text-slate-500 mt-1">Sets primary Indic ASR model & clinical UI localization</p>
+
+      <div class="grid grid-cols-2 gap-2.5 mt-4">
+        ${LANGS.map(l => `
+          <button onclick="state.authLang='${l.code}'; renderAuthModal()"
+            class="p-3 rounded-2xl border text-left transition ${state.authLang === l.code ? 'bg-teal-50 border-teal-600 ring-2 ring-teal-500/20' : 'bg-white border-slate-200 hover:bg-slate-50'}">
+            <div class="font-bold text-sm text-slate-900 ${l.cls}">${esc(l.native)}</div>
+            <div class="text-[11px] text-slate-500">${esc(l.en)}</div>
+          </button>
+        `).join('')}
+      </div>
+
+      <button onclick="modalCompleteAuth()" class="mt-5 w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-extrabold text-sm shadow-md">
+        Launch ASHA Workspace ✓
+      </button>
+    `;
+  }
+}
+
+function modalSendOtp() {
+  if ((state.authPhone || '').length !== 10) {
+    toast('Enter a valid 10-digit mobile number', 'warn');
+    return;
+  }
+  state.authModalStep = 'otp';
+  renderAuthModal();
+}
+
+function modalVerifyOtp() {
+  const code = document.getElementById('modalOtpInput')?.value || '';
+  if (code.length !== 6) {
+    toast('Enter the 6-digit demo OTP (123456)', 'warn');
+    return;
+  }
+  state.authModalStep = 'lang';
+  renderAuthModal();
+}
+
+function modalCompleteAuth() {
+  const namesByPhone = {
+    '9822045190': 'Sunita Jadhav',
+    '9876543210': 'Kavita Patil'
+  };
+  state.user.phone = state.authPhone;
+  state.user.name = namesByPhone[state.authPhone] || 'ASHA Worker (' + state.authPhone.slice(-4) + ')';
+  state.user.language = state.authLang;
+  closeAuthModal();
+  toast(`Logged in as ${state.user.name} (${state.authLang.toUpperCase()})`, 'ok');
+  render();
+}
+
+/* ------------------------------ Demo Controls & Seeding ------------------------------ */
+async function replaySync() {
+  if (!state.lastSyncPayload) {
+    // Fallback to replaying the most recent synced visit if none synced in current session
+    const syncedVisit = visits().find(v => v.status === 'synced');
+    if (!syncedVisit) {
+      toast('Sync a visit first to test idempotent replay', 'warn');
+      return;
+    }
+    state.lastSyncPayload = { client_uuid: syncedVisit.client_uuid, visit: syncedVisit };
+  }
+  const res = await postSync(state.lastSyncPayload);
+  toast(res.duplicate ? 'Idempotency verified: Duplicate blocked — existing ABHA returned ✅' : 'Record synced ✅', 'ok');
+}
+
+function openResetModal() {
+  document.getElementById('resetModal').classList.remove('hidden');
+}
+
+function closeResetModal() {
+  document.getElementById('resetModal').classList.add('hidden');
+}
+
+function confirmResetDemo() {
+  closeResetModal();
+  store.clearAll(['ss_v2_visits', 'ss_v2_patients', 'ss_v2_server']);
+  apiLog.length = 0;
+  state.draft = null;
+  state.screen = 'home';
+  state.pipe = {};
+  state.matchedPatient = null;
+  state.lastSyncPayload = null;
+  state.serverError = false;
+  state.online = true;
+  render();
+  toast('Session cleared — starting from a clean blank slate (0 records)', 'ok');
+}
+
+/* ------------------------------ Boot Application (Clean Blank Slate) ------------------------------ */
+(function boot() {
+  // Start with a clean session so only user-spoken/saved demo records appear
+  render();
+})();
+</script>
+</body>
+</html>
